@@ -144,7 +144,7 @@ class BikanelHome(AreaMovementBase):
         38: [-352, 265],
         39: [0, 0],  # Open chest
         40: [-398, 219],
-        41: [-414, 211],
+        41: [-404, 229],
         42: [0, 0],  # Big Reveal room
         43: [91, -25],
         44: [124, -50],

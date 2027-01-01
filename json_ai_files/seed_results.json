@@ -96,10 +96,10 @@
         "best_adj": "2:58:43",
         "standard": {
             "False": {
-                "raw_time": "3:09:46.816874",
-                "blitz_time": "514",
-                "adjusted_time": "3:01:12",
-                "nea_manip_battle_count": "4"
+                "raw_time": "3:08:17.931851",
+                "blitz_time": "461",
+                "adjusted_time": "3:00:36",
+                "nea_manip_battle_count": "2"
             },
             "True": {
                 "raw_time": "3:09:35.443691",
@@ -113,10 +113,10 @@
         "best_adj": "2:59:19",
         "standard": {
             "False": {
-                "raw_time": "3:16:19.635045",
-                "blitz_time": "482",
-                "adjusted_time": "3:08:17",
-                "nea_manip_battle_count": "6"
+                "raw_time": "3:11:15.507419",
+                "blitz_time": "590",
+                "adjusted_time": "3:01:25",
+                "nea_manip_battle_count": "2"
             },
             "True": {
                 "raw_time": "3:07:13.149276",
@@ -211,13 +211,13 @@
         }
     },
     "46": {
-        "best_adj": "3:07:47",
+        "best_adj": "3:07:35",
         "standard": {
             "False": {
-                "raw_time": "3:17:29.146158",
-                "blitz_time": "582",
-                "adjusted_time": "3:07:47",
-                "nea_manip_battle_count": "25"
+                "raw_time": "3:14:35.851498",
+                "blitz_time": "420",
+                "adjusted_time": "3:07:35",
+                "nea_manip_battle_count": "12"
             }
         }
     },
@@ -615,13 +615,13 @@
         }
     },
     "119": {
-        "best_adj": "3:02:13",
+        "best_adj": "3:01:17",
         "standard": {
             "False": {
-                "raw_time": "3:09:56.213799",
-                "blitz_time": "463",
-                "adjusted_time": "3:02:13",
-                "nea_manip_battle_count": "13"
+                "raw_time": "3:10:06.359210",
+                "blitz_time": "529",
+                "adjusted_time": "3:01:17",
+                "nea_manip_battle_count": "1"
             }
         }
     },
@@ -1013,12 +1013,12 @@
         }
     },
     "256": {
-        "best_adj": "0:22:10",
+        "best_adj": "0:12:35",
         "standard": {
             "False": {
-                "raw_time": "0:22:10.391605",
+                "raw_time": "0:12:35.202281",
                 "blitz_time": "0",
-                "adjusted_time": "0:22:10",
+                "adjusted_time": "0:12:35",
                 "nea_manip_battle_count": "0"
             }
         }
@@ -1174,13 +1174,13 @@
         }
     },
     "63": {
-        "best_adj": "3:10:50",
+        "best_adj": "3:06:43",
         "standard": {
             "False": {
-                "raw_time": "3:19:40.520197",
-                "blitz_time": "530",
-                "adjusted_time": "3:10:50",
-                "nea_manip_battle_count": "13"
+                "raw_time": "3:17:41.466525",
+                "blitz_time": "658",
+                "adjusted_time": "3:06:43",
+                "nea_manip_battle_count": "7"
             }
         }
     },
@@ -1262,13 +1262,13 @@
         }
     },
     "99": {
-        "best_adj": "3:08:15",
+        "best_adj": "3:06:48",
         "standard": {
             "False": {
-                "raw_time": "3:17:05.793147",
-                "blitz_time": "450",
-                "adjusted_time": "3:09:35",
-                "nea_manip_battle_count": "12"
+                "raw_time": "3:15:33.015953",
+                "blitz_time": "525",
+                "adjusted_time": "3:06:48",
+                "nea_manip_battle_count": "5"
             },
             "True": {
                 "raw_time": "3:16:35.984051",
@@ -1362,13 +1362,13 @@
         }
     },
     "18": {
-        "best_adj": "3:02:16",
+        "best_adj": "3:01:00",
         "standard": {
             "False": {
-                "raw_time": "3:14:44.749456",
-                "blitz_time": "606",
-                "adjusted_time": "3:04:38",
-                "nea_manip_battle_count": "15"
+                "raw_time": "3:09:37.895559",
+                "blitz_time": "517",
+                "adjusted_time": "3:01:00",
+                "nea_manip_battle_count": "3"
             },
             "True": {
                 "raw_time": "3:08:51.181505",
@@ -1517,13 +1517,13 @@
         }
     },
     "173": {
-        "best_adj": "2:59:57",
+        "best_adj": "2:59:36",
         "standard": {
             "False": {
-                "raw_time": "3:14:57.465090",
-                "blitz_time": "900",
-                "adjusted_time": "2:59:57",
-                "nea_manip_battle_count": "3"
+                "raw_time": "3:07:16.437569",
+                "blitz_time": "460",
+                "adjusted_time": "2:59:36",
+                "nea_manip_battle_count": "5"
             }
         }
     },
@@ -1998,13 +1998,13 @@
         }
     },
     "139": {
-        "best_adj": "3:06:59",
+        "best_adj": "3:06:36",
         "standard": {
             "False": {
-                "raw_time": "3:16:28.343321",
-                "blitz_time": "569",
-                "adjusted_time": "3:06:59",
-                "nea_manip_battle_count": "15"
+                "raw_time": "3:15:52.555269",
+                "blitz_time": "556",
+                "adjusted_time": "3:06:36",
+                "nea_manip_battle_count": "14"
             }
         }
     },
@@ -2042,13 +2042,13 @@
         }
     },
     "56": {
-        "best_adj": "3:08:36",
+        "best_adj": "3:01:44",
         "standard": {
             "False": {
-                "raw_time": "3:15:44.253435",
-                "blitz_time": "428",
-                "adjusted_time": "3:08:36",
-                "nea_manip_battle_count": "17"
+                "raw_time": "3:11:09.205320",
+                "blitz_time": "565",
+                "adjusted_time": "3:01:44",
+                "nea_manip_battle_count": "1"
             }
         }
     },
@@ -2075,13 +2075,13 @@
         }
     },
     "175": {
-        "best_adj": "3:09:15",
+        "best_adj": "3:08:34",
         "standard": {
             "False": {
-                "raw_time": "3:28:08.790868",
-                "blitz_time": "573",
-                "adjusted_time": "3:18:35",
-                "nea_manip_battle_count": "31"
+                "raw_time": "3:16:38.970002",
+                "blitz_time": "484",
+                "adjusted_time": "3:08:34",
+                "nea_manip_battle_count": "14"
             },
             "True": {
                 "raw_time": "3:16:16.505786",
@@ -2202,12 +2202,12 @@
         }
     },
     "147": {
-        "best_adj": "3:08:13",
+        "best_adj": "3:05:26",
         "standard": {
             "False": {
-                "raw_time": "3:15:48.194670",
-                "blitz_time": "455",
-                "adjusted_time": "3:08:13",
+                "raw_time": "3:12:49.370184",
+                "blitz_time": "443",
+                "adjusted_time": "3:05:26",
                 "nea_manip_battle_count": "9"
             }
         }
@@ -2246,13 +2246,13 @@
         }
     },
     "170": {
-        "best_adj": "3:12:01",
+        "best_adj": "3:03:56",
         "standard": {
             "False": {
-                "raw_time": "3:19:24.725038",
-                "blitz_time": "443",
-                "adjusted_time": "3:12:01",
-                "nea_manip_battle_count": "31"
+                "raw_time": "3:11:59.966824",
+                "blitz_time": "483",
+                "adjusted_time": "3:03:56",
+                "nea_manip_battle_count": "6"
             }
         }
     },
@@ -2290,12 +2290,12 @@
         }
     },
     "228": {
-        "best_adj": "3:04:04",
+        "best_adj": "3:03:42",
         "standard": {
             "False": {
-                "raw_time": "3:13:29.423518",
-                "blitz_time": "565",
-                "adjusted_time": "3:04:04",
+                "raw_time": "3:10:47.845755",
+                "blitz_time": "425",
+                "adjusted_time": "3:03:42",
                 "nea_manip_battle_count": "4"
             }
         }
@@ -2422,13 +2422,13 @@
         }
     },
     "243": {
-        "best_adj": "3:08:43",
+        "best_adj": "3:07:46",
         "standard": {
             "False": {
-                "raw_time": "3:18:34.980726",
-                "blitz_time": "591",
-                "adjusted_time": "3:08:43",
-                "nea_manip_battle_count": "8"
+                "raw_time": "3:16:24.348520",
+                "blitz_time": "518",
+                "adjusted_time": "3:07:46",
+                "nea_manip_battle_count": "7"
             }
         }
     },
@@ -2488,13 +2488,13 @@
         }
     },
     "118": {
-        "best_adj": "3:04:21",
+        "best_adj": "3:03:58",
         "standard": {
             "False": {
-                "raw_time": "3:11:51.949762",
-                "blitz_time": "450",
-                "adjusted_time": "3:04:21",
-                "nea_manip_battle_count": "4"
+                "raw_time": "3:11:42.175919",
+                "blitz_time": "464",
+                "adjusted_time": "3:03:58",
+                "nea_manip_battle_count": "2"
             }
         }
     },
@@ -2510,13 +2510,13 @@
         }
     },
     "74": {
-        "best_adj": "3:05:00",
+        "best_adj": "3:03:32",
         "standard": {
             "False": {
-                "raw_time": "3:14:25.882273",
-                "blitz_time": "565",
-                "adjusted_time": "3:05:00",
-                "nea_manip_battle_count": "11"
+                "raw_time": "3:11:46.660204",
+                "blitz_time": "494",
+                "adjusted_time": "3:03:32",
+                "nea_manip_battle_count": "6"
             }
         }
     },
@@ -2576,13 +2576,13 @@
         }
     },
     "178": {
-        "best_adj": "3:26:15",
+        "best_adj": "3:08:39",
         "standard": {
             "False": {
-                "raw_time": "3:33:34.081247",
-                "blitz_time": "439",
-                "adjusted_time": "3:26:15",
-                "nea_manip_battle_count": "32"
+                "raw_time": "3:15:59.561984",
+                "blitz_time": "440",
+                "adjusted_time": "3:08:39",
+                "nea_manip_battle_count": "11"
             }
         }
     },
@@ -2659,13 +2659,13 @@
         }
     },
     "85": {
-        "best_adj": "3:05:45",
+        "best_adj": "3:04:56",
         "standard": {
             "False": {
-                "raw_time": "3:12:58.458500",
-                "blitz_time": "433",
-                "adjusted_time": "3:05:45",
-                "nea_manip_battle_count": "2"
+                "raw_time": "3:11:42.923827",
+                "blitz_time": "406",
+                "adjusted_time": "3:04:56",
+                "nea_manip_battle_count": "1"
             }
         }
     },
@@ -2725,24 +2725,24 @@
         }
     },
     "110": {
-        "best_adj": "3:23:07",
+        "best_adj": "3:15:15",
         "standard": {
             "False": {
-                "raw_time": "3:31:13.717213",
-                "blitz_time": "486",
-                "adjusted_time": "3:23:07",
-                "nea_manip_battle_count": "3"
+                "raw_time": "3:22:27.894492",
+                "blitz_time": "432",
+                "adjusted_time": "3:15:15",
+                "nea_manip_battle_count": "12"
             }
         }
     },
     "21": {
-        "best_adj": "3:04:25",
+        "best_adj": "3:01:53",
         "standard": {
             "False": {
-                "raw_time": "3:13:05.830663",
-                "blitz_time": "520",
-                "adjusted_time": "3:04:25",
-                "nea_manip_battle_count": "4"
+                "raw_time": "3:10:39.911695",
+                "blitz_time": "526",
+                "adjusted_time": "3:01:53",
+                "nea_manip_battle_count": "5"
             }
         }
     },
@@ -2791,13 +2791,13 @@
         }
     },
     "10": {
-        "best_adj": "3:08:56",
+        "best_adj": "3:03:35",
         "standard": {
             "False": {
-                "raw_time": "3:16:24.089462",
-                "blitz_time": "448",
-                "adjusted_time": "3:08:56",
-                "nea_manip_battle_count": "19"
+                "raw_time": "3:11:34.774160",
+                "blitz_time": "479",
+                "adjusted_time": "3:03:35",
+                "nea_manip_battle_count": "3"
             }
         }
     },
@@ -2923,13 +2923,90 @@
         }
     },
     "89": {
-        "best_adj": "3:11:23",
+        "best_adj": "3:05:41",
         "standard": {
             "False": {
-                "raw_time": "3:19:06.736410",
-                "blitz_time": "463",
-                "adjusted_time": "3:11:23",
-                "nea_manip_battle_count": "0"
+                "raw_time": "3:18:06.427422",
+                "blitz_time": "745",
+                "adjusted_time": "3:05:41",
+                "nea_manip_battle_count": "9"
+            }
+        }
+    },
+    "183": {
+        "best_adj": "3:08:24",
+        "standard": {
+            "False": {
+                "raw_time": "3:15:21.917795",
+                "blitz_time": "417",
+                "adjusted_time": "3:08:24",
+                "nea_manip_battle_count": "15"
+            }
+        }
+    },
+    "41": {
+        "best_adj": "3:00:27",
+        "standard": {
+            "False": {
+                "raw_time": "3:09:07.838488",
+                "blitz_time": "520",
+                "adjusted_time": "3:00:27",
+                "nea_manip_battle_count": "6"
+            }
+        }
+    },
+    "114": {
+        "best_adj": "3:09:00",
+        "standard": {
+            "False": {
+                "raw_time": "3:17:32.002122",
+                "blitz_time": "512",
+                "adjusted_time": "3:09:00",
+                "nea_manip_battle_count": "1"
+            }
+        }
+    },
+    "213": {
+        "best_adj": "3:27:16",
+        "standard": {
+            "False": {
+                "raw_time": "3:36:24.654221",
+                "blitz_time": "548",
+                "adjusted_time": "3:27:16",
+                "nea_manip_battle_count": "36"
+            }
+        }
+    },
+    "20": {
+        "best_adj": "3:05:05",
+        "standard": {
+            "False": {
+                "raw_time": "3:13:19.359587",
+                "blitz_time": "494",
+                "adjusted_time": "3:05:05",
+                "nea_manip_battle_count": "6"
+            }
+        }
+    },
+    "134": {
+        "best_adj": "3:08:10",
+        "standard": {
+            "False": {
+                "raw_time": "3:14:38.502231",
+                "blitz_time": "388",
+                "adjusted_time": "3:08:10",
+                "nea_manip_battle_count": "4"
+            }
+        }
+    },
+    "52": {
+        "best_adj": "3:05:40",
+        "standard": {
+            "False": {
+                "raw_time": "3:12:19.601602",
+                "blitz_time": "399",
+                "adjusted_time": "3:05:40",
+                "nea_manip_battle_count": "10"
             }
         }
     }

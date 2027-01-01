@@ -11,6 +11,7 @@ from players import Auron, Lulu, Rikku, Wakka, Yuna
 import battle.main
 import menu
 from json_ai_files.write_seed import write_big_text
+from rng.flip import reverse_battle_rng
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -19,7 +20,7 @@ FFXC = xbox.controller_handle()
 
 
 def arrival():
-    
+    memory.main.set_game_speed(0)
     if memory.main.get_map() == 243:
         logger.info("Found in the inn... recovering.")
         while memory.main.get_map() != 135:
@@ -31,9 +32,7 @@ def arrival():
                 pathing.set_movement([0,-70])
 
 
-
     logger.info("Starting Guadosalam section")
-    checkpoint = 0
     FFXC.set_neutral()
     if game_vars.story_mode() and not game_vars.create_saves():
         memory.main.wait_seconds(69)
@@ -67,6 +66,7 @@ def arrival():
         while not pathing.set_movement([20,-30]):
             pass
         reverse_battle_rng(realign=False)
+        memory.main.set_game_speed(0)
         while not pathing.set_movement([2,-45]):
             pass
         while memory.main.get_map() != 135:
@@ -74,33 +74,54 @@ def arrival():
     else:
         logger.info("Skipping flip logic")
     
+    memory.main.set_game_speed(0)
 
+    grid_done = False
+    checkpoint = 0
     while memory.main.get_map() != 141:  # Up to the dining hall scenes
         if memory.main.user_control():
-            if checkpoint == 4:
-                # Into the first door
-                write_big_text("")
-                if 1 in memory.main.ambushes():
-                    FFXC.set_neutral()
-                    battle.main.heal_up(full_menu_close=False)
+            coords = memory.main.get_coords()
+            if not grid_done:
                 menu.t_plains_terra_skip()
-                FFXC.set_movement(-1, 1)
-                memory.main.await_event()
-                checkpoint += 1
-            elif checkpoint == 6:
-                # Back out the door
-                if memory.main.get_story_progress() < 1104:
-                    FFXC.set_movement(0, -1)
-                    memory.main.await_event()
-                checkpoint += 1
-            elif checkpoint == 8:
-                # Into the dining hall
-                FFXC.set_movement(0, 1)
-                memory.main.await_event()
-                checkpoint += 1
-            elif pathing.set_movement(GuadoStart.execute(checkpoint)):
-                checkpoint += 1
-                logger.debug(f"Checkpoint {checkpoint}")
+                grid_done = True
+            elif memory.main.get_story_progress() == 1096:
+                if memory.main.get_map() == 135:
+                    if coords[1] < -3:
+                        pathing.set_movement([-14,4])
+                    elif coords[1] < 25:
+                        pathing.set_movement([-16,28])
+                    elif coords[1] < 100:
+                        pathing.set_movement([-7,105])
+                    else:
+                        pathing.set_movement([-3,190])
+                else:
+                    pathing.set_movement([-1,-120])
+            else:
+                pathing.set_movement([28,70])
+            # elif checkpoint == 4:
+            #     # Into the first door
+            #     write_big_text("")
+            #     if 1 in memory.main.ambushes():
+            #         FFXC.set_neutral()
+            #         battle.main.heal_up(full_menu_close=False)
+                
+            #     FFXC.set_movement(-1, 1)
+            #     memory.main.await_event()
+            #     checkpoint += 1
+            # elif checkpoint == 6:
+            #     # Back out the door
+            #     if memory.main.get_story_progress() < 1104:
+            #         FFXC.set_movement(0, -1)
+            #         memory.main.await_event()
+            #     checkpoint += 1
+            # elif checkpoint == 8:
+            #     # Into the dining hall
+            #     FFXC.set_movement(0, 1)
+            #     memory.main.await_event()
+            #     checkpoint += 1
+            # elif pathing.set_movement(GuadoStart.execute(checkpoint)):
+            #     checkpoint += 1
+            #     logger.debug(f"Checkpoint {checkpoint}")
         else:
             FFXC.set_neutral()
             if not game_vars.story_mode():
@@ -108,7 +129,7 @@ def arrival():
 
     # Checkpoint carries over.
     # We skip the first movement checkpoint, replaced by the approach feature.
-    checkpoint += 1
+    checkpoint = 10
     logger.info("Now in the room with all the food")
     while not memory.main.get_map() == 163:
         if memory.main.user_control():
@@ -394,27 +415,5 @@ def guado_skip():
                 xbox.tap_b()
     FFXC.set_neutral()
     logger.debug("End of Guadosalam section.")
+    memory.main.preferred_game_speed()
     return guado_skip_status
-
-def reverse_battle_rng(realign=True):
-    FFXC.set_neutral()
-    memory.main.check_near_actors()
-    pathing.approach_actor_by_id(actor_id=20496)
-    FFXC.set_neutral()
-    memory.main.wait_frames(63)
-
-    # Start battle
-    xbox.tap_down()
-    xbox.tap_b()
-    xbox.tap_b()
-    xbox.click_to_battle()
-
-    # Escape and back out of menu
-    battle.main.flee_all()
-    while not memory.main.user_control():
-        xbox.tap_a()
-
-    if realign:
-        # Back to alginment with the path
-        while not pathing.set_movement([-69,156]):
-            pass

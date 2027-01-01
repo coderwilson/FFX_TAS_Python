@@ -78,6 +78,31 @@ class AuronImpl(Player):
                 FFXC.set_confirm()
                 memory.main.wait_frames(1)
                 FFXC.release_confirm()
+        elif style == "Tornado":
+            self._navigate_to_position(3, battle_cursor=memory.main.battle_cursor_3)
+            while not self.overdrive_active():
+                xbox.tap_b()
+            for i in range(2):  # Do it twice in case there's a miss on the first one.
+                FFXC.set_value("btn_b", 1)
+                memory.main.wait_frames(1)
+                FFXC.set_value("btn_b", 0)
+                FFXC.set_value("d_pad", 8)  # right
+                memory.main.wait_frames(1)
+                FFXC.set_value("d_pad", 0)
+                FFXC.set_value("trigger_r",1) # R1
+                memory.main.wait_frames(1)
+                FFXC.set_value("trigger_r", 0)
+                FFXC.set_value("d_pad", 4)  # left
+                memory.main.wait_frames(1)
+                FFXC.set_value("d_pad", 0)
+                FFXC.set_value("trigger_l",1) # L1
+                memory.main.wait_frames(1)
+                FFXC.set_value("trigger_l", 0)
+                FFXC.set_value("btn_y", 1)
+                memory.main.wait_frames(1)
+                FFXC.set_value("btn_y", 0)
+
+                
 
     def overdrive_active(self):
         return memory.main.read_val(0x00F3D6B4, 1) == 4

@@ -30,5 +30,13 @@
 		"zone3": "none",
 		"prio": 1,
 		"need": 1
+	},
+	"bomb": {
+		"num": 85,
+		"zone1": "mi'ihen_(newroad)",
+		"zone2": "old_road",
+		"zone3": "clasko_skip_screen",
+		"prio": 50,
+		"need": 1
 	}
 }

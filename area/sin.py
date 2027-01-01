@@ -176,12 +176,15 @@ def facing_sin():
     while not pathing.set_movement([-245, 321]):
         pass
 
-    while memory.main.user_control():
-        pathing.set_movement([-256, 342])
-        xbox.tap_b()
-        memory.main.wait_frames(1)
+    # while memory.main.user_control():
+    #     pathing.set_movement([-256, 342])
+    #     xbox.tap_b()
+    #     memory.main.wait_frames(1)
+    
+    pathing.approach_actor_by_id(8449)
 
     FFXC.set_neutral()
+    # quit()
 
     if game_vars.csr():
         memory.main.click_to_control_dumb()
@@ -229,6 +232,18 @@ def facing_sin():
     airship_pathing.air_ship_path(5)
     battle.main.sin_face()
     logger.info("End of battle with Sin's face.")
+    
+    logger.info("Moving to position next to save sphere")
+    while not pathing.set_movement([247, -237]):
+        if memory.main.cutscene_skip_possible():
+            FFXC.set_neutral()
+            memory.main.wait_frames(3)
+            xbox.skip_scene()
+        elif memory.main.diag_skip_possible() and not game_vars.story_mode():
+            xbox.tap_b()
+        elif memory.main.menu_open():
+            xbox.tap_b()
+    logger.info("End of function.")
 
 
 def inside_sin(checkpoint = 0):

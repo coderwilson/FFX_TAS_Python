@@ -102,9 +102,8 @@ class Luca3(AreaMovementBase):
         3: [-596, -361],
         4: [-612, -363],
         5: [-636, -381],
-        # First chest
         6: [-638, -397],
-        7: [-632, -403],
+        7: [-630, -401],
         # First chest
         9: [-621, -417],
         # Second chest

@@ -37,6 +37,7 @@ import config
 import load_game
 import logs
 import memory.main
+import memory.equipment
 import nemesis.advanced_farm
 import nemesis.arena_battles
 import nemesis.arena_prep
@@ -53,7 +54,7 @@ from gamestate import game
 from image_to_text import maybe_show_image
 from json_ai_files.write_seed_results import add_to_seed_results, check_ml_heals
 from json_ai_files.update_leaderboard import new_leaderboard
-from json_ai_files.write_seed import write_big_text, current_big_text
+from json_ai_files.write_seed import write_big_text, current_big_text, write_custom_message
 
 import manip_planning.rng
 import manip_planning.ammes
@@ -110,9 +111,9 @@ def configuration_setup():
         game.state = "VAR_ERROR"
         game.step = 999
 
-    #if args.train_blitz is not None:
-    #    game_vars.set_loop_blitz(True)
-    #    logger.warning("Training Blitzball, may reset after Blitzball wins.")
+    if args.train_blitz is not None:
+       game_vars.set_loop_blitz(True)
+       logger.warning("Training Blitzball, may reset after Blitzball wins.")
     if args.seed is not None:
         logger.debug(f"Seed passed from Twitch: {args.seed}")
         twitch_seed = int(args.seed)
@@ -124,7 +125,9 @@ def configuration_setup():
     time.sleep(4)
     logger.warning(f"Story Mode check: {args.story}")
     mode_str = ""
-    if args.story == "True":
+    if args.train_blitz == "True":
+        mode_str = "TEACH US HOW TO BLITZ!!!\n"
+    elif args.story == "True":
         mode_str = "Running in story mode!!!\n"
         game_vars.activate_story_mode()
     elif args.classic == "True":
@@ -242,6 +245,9 @@ def load_game_state():
     # loading from a save file
     write_state_step(state=game.state, step=game.step)
     load_game.load_into_game(gamestate=game.state, step_counter=game.step)
+    
+    if game.state in ["Nem_Farm","Platinum"]:
+        nemesis.arena_select.add_airship_unlocked_location("Omega")
     game.start_time = logs.time_stamp()
     write_big_text("")
 
@@ -255,16 +261,13 @@ def maybe_create_save(save_num: int):
         save_sphere.touch_and_save(
             save_num=save_num, game_state=game.state, step_count=game.step
         )
+    else:
+        save_sphere.maybe_touch_and_save(
+            save_num=save_num, game_state=game.state, step_count=game.step
+        )
 
 
 def perform_TAS():
-    # Force looping on Blitzball only.
-    if game.state == "Luca" and game.step == 3:
-        only_play_blitz = False  # Normally this would be True, but something bugged.
-        logger.warning("Who's ready to play some Blitzball?")
-    else:
-        only_play_blitz = False
-
     game_vars = vars.vars_handle()
     results_mod = "not_set"
     use_heals = False
@@ -272,18 +275,99 @@ def perform_TAS():
 
     # Original seed for when looping
     rng_seed_orig = game_vars.rng_seed_num()
-    blitz_loops = 0
     max_loops = 12  # TODO: Move into config.yaml?
     godhand = 0  # Only used in Plat route
     baaj = 0  # Only used in Plat route
+    under_levelled_sk = False
+
+    
+    # Force looping on Blitzball only.
+    if game_vars.loop_blitz():
+        game.state = "blitzball"
+        game.step = 1
+        area.dream_zan.new_game("Blitzball")
+        logger.warning("Who's ready to play some Blitzball?")
+
 
     seed_found = False
 
+    # Check if we have save files. If not, we want to generate saves.
+    existing_saves = load_game.get_saved_files()
+    logger.warning(existing_saves)
+    save_id = 999
+    if game_vars.platinum():
+        save_id = 76
+    elif game_vars.nemesis():
+        save_id = 51
+    elif game_vars.story_mode():
+        save_id = 26
+    else:
+        save_id = 1
+    save_str = f"ffx_{save_id:03d}"
+    if not save_str in existing_saves:
+        game_vars.recreate_saves()
+        logger.info("We will be creating new saves.")
+    elif game_vars.create_saves():
+        logger.info("User Override - Creating Saves")
+    else:
+        logger.info("No new saves to be created.")
+        
     while game.state != "End":
         try:
             # If not starting from dream zan, must first initialize strats variable.
             if game_vars.rng_seed_num() > 256:
                 game.state = "End"
+
+            if game.state == "blitzball":
+                # This is just to play some fun Blitz. No interaction with the run.
+                save_file_num = 192
+                games_played = 0
+                max_games = 2
+                success = 0
+                result = False
+
+                load_game.load_save_num(save_file_num)
+                while games_played < max_games:
+                    memory.main.await_control()
+                    save_sphere.approach_save_sphere()
+                    while memory.main.save_menu_cursor() != 2 and memory.main.save_menu_cursor_2() != 2:
+                        xbox.menu_down()
+                    xbox.menu_b()
+                    time.sleep(3)
+                    write_custom_message(f"Blitz game {games_played+1} of {max_games}")
+                    result = blitz_engage(False)
+
+                    games_played += 1
+                    time.sleep(2)
+                    # print("------------------------------")
+                    # print("Attempts:", attempts)
+                    # print("Success:", success)
+                    # print("All attempts results:")
+                    # print("------------------------------")
+                    # save_sphere.touch_and_save(save_num=save_file_num)
+                    # memory.main.close_menu()
+                    # if blitzoff_win:
+                    #    success += 1
+
+
+                if game_vars.loop_blitz_count() > 5:
+                    save_sphere.touch_and_save(save_num=save_file_num)
+                    memory.main.close_menu()
+                    logger.info("------------------------")
+                    logger.info("- That's enough Blitzball! -")
+                    logger.info("------------------------")
+                    _, _ = reset.mid_run_reset()
+                    logger.info("------------------------")
+                    logger.info("- That's enough Blitzball! -")
+                    logger.info("------------------------")
+                    game.state = "End"
+
+                else:
+                    logger.info("------------------------")
+                    logger.info("- Need more Blitzball! -")
+                    logger.info("------------------------")
+                    # _, _ = reset.mid_run_reset()
+                    # load_game.load_into_game(gamestate="Luca", step_counter=3)
 
             # Start of the game, start of Dream Zanarkand section
             if game.state == "none" and game.step == 1:
@@ -362,7 +446,7 @@ def perform_TAS():
                             logger.debug(f"Tidus Potion: {tidus_potion}")
                             logger.debug(f"Spiral Cut Turn: {tidus_spiral_cut_turn}")
 
-                            # game.state, game.step = reset.mid_run_reset()
+                            # _, _ = reset.mid_run_reset()
                             # Start of the game, up through the start of Sinspawn Ammes fight
                             if truerng:
                                 area.dream_zan.ammes_battle_classic(results_mod=results_mod)
@@ -397,7 +481,7 @@ def perform_TAS():
                         # Sin drops us near Baaj temple.
                         game.state = "Baaj"
                         game.step = 1
-                        maybe_create_save(save_num=20)
+                        maybe_create_save(save_num=1)
                 except:
                     strats = manip_planning.baaj_to_tros.plan_manips(klikk_steals=0)
                     klikk_steals, tanker_sinscale_kill = manip_planning.baaj_to_tros.plan_klikk_steals()
@@ -433,11 +517,8 @@ def perform_TAS():
                         logger.info(f"Return check: {ret_val}")
                         if ret_val:
                             game.step = 4
-                            maybe_create_save(save_num=21)
                         else:
-                            reset.reset_to_main_menu()
-                            area.dream_zan.new_game(gamestate="reload_autosave")
-                            load_game.load_save_num(0)
+                            reset.game_over_recover()
 
                     if game.step == 4:
                         # Klikk fight done. Now to wait for the Al Bhed ship.
@@ -468,12 +549,11 @@ def perform_TAS():
                 if game.step == 1:
                     area.besaid.beach(lagoon_strats=strats["lagoon_strats"])
                     game.step = 2
-                    #maybe_create_save(save_num=22)
 
                 if game.step == 2:
                     area.besaid.trials()
                     game.step = 3
-                    maybe_create_save(save_num=22)
+                    maybe_create_save(save_num=2)
 
                 if game.step == 3:
                     kim_success = area.besaid.leaving()
@@ -481,17 +561,15 @@ def perform_TAS():
                         game.state = "Boat1"
                         game.step = 1
                     else:
-                        #game.state, game.step = reset.mid_run_reset()
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        #_, _ = reset.mid_run_reset()
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
             if game.state == "Boat1":
                 area.boats.ss_liki()
                 area.kilika.arrival()
                 game.state = "Kilika"
-                maybe_create_save(save_num=23)
+                maybe_create_save(save_num=3)
 
             if game.state == "Kilika":
                 if game.step == 1:
@@ -521,7 +599,7 @@ def perform_TAS():
                 else:
                     area.boats.ss_winno_2()
                 game.state = "Luca"
-                maybe_create_save(save_num=24)
+                maybe_create_save(save_num=4)
 
             if game.state == "Luca":
                 if game.step == 1:
@@ -535,7 +613,7 @@ def perform_TAS():
                     logs.write_stats("Pre Blitz time:")
                     logs.write_stats(total_time)
                     game.step = 3
-                    maybe_create_save(save_num=25)
+                    maybe_create_save(save_num=5)
 
                 if game.step == 3:
                     area.luca.blitz_start()
@@ -545,47 +623,22 @@ def perform_TAS():
                     blitz_threshold = 410
                     logger.info("----- Blitz Start")
                     force_blitz_win = game_vars.get_force_blitz_win()
-                    # if game_vars.platinum():
-                    #     force_blitz_win=True
+                    if game_vars.platinum():
+                        force_blitz_win=True
+                    if game_vars.story_mode():
+                        force_blitz_win=True
                     blitz_duration = blitz_engage(force_blitz_win)
                     logger.info("----- Blitz End")
                     if not game_vars.csr():
                         xbox.await_save()
 
-                    if only_play_blitz:
-                        logger.info("------------------------")
-                        logger.info("- Need more Blitzball! -")
-                        logger.info("------------------------")
-                        game.state, game.step = reset.mid_run_reset()
-                        load_game.load_into_game(gamestate="Luca", step_counter=3)
-                        game.step = 3
-                        game.state = "Luca"
-
-                    elif game_vars.loop_blitz() and blitz_duration < blitz_threshold:
-                        logger.manip("--------------")
-                        logger.manip(
-                            "Good Blitz, worth completing. Duration in seconds:"
-                        )
-                        logger.manip(blitz_duration)
-                        logger.manip("--------------")
-                        game.step = 5
-                    elif game_vars.loop_blitz() and blitz_loops < max_loops:
-                        FFXC.set_neutral()
-                        logger.info("-------------")
-                        logger.info(
-                            "- Resetting: Blitz time: {blitz_duration} seconds."
-                        )
-                        logger.info("-------------")
-                        screen.await_turn()
-                        game.state, game.step = reset.mid_run_reset()
-                        blitz_loops += 1
-                    elif game_vars.blitz_loss_reset() and not game_vars.get_blitz_win():
+                    if game_vars.blitz_loss_reset() and not game_vars.get_blitz_win():
                         FFXC.set_neutral()
                         logger.info("------------------------------")
                         logger.info("- Resetting - Lost Blitzball -")
                         logger.info("------------------------------")
                         screen.await_turn()
-                        game.state, game.step = reset.mid_run_reset()
+                        _, _ = reset.mid_run_reset()
                     else:
                         logger.info("--------------")
                         logger.info("- Post-Blitz -")
@@ -602,7 +655,7 @@ def perform_TAS():
                     area.luca.after_blitz()
                     game.step = 1
                     game.state = "Miihen"
-                    maybe_create_save(save_num=26)
+                    maybe_create_save(save_num=6)
 
             # Just to make sure we set this variable somewhere.
             if game.state == "Miihen":
@@ -610,7 +663,7 @@ def perform_TAS():
                 if game.step == 1:
                     return_array = area.miihen.arrival()
                     if return_array[2] is False:
-                        game.state, game.step = reset.mid_run_reset()
+                        _, _ = reset.mid_run_reset()
                     else:
                         game.step = 2
                         
@@ -619,7 +672,7 @@ def perform_TAS():
                         return_array[0], return_array[1]
                     )
                     if return_array[2] is False:
-                        game.state, game.step = reset.mid_run_reset()
+                        _, _ = reset.mid_run_reset()
                     else:
                         split_timer()
                         game.step = 3
@@ -628,17 +681,12 @@ def perform_TAS():
                     if area.miihen.mid_point():
                         logger.info("End of Mi'ihen mid point section.")
                         game.step = 4
-                        maybe_create_save(save_num=27)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
 
                 if game.step == 4:
                     if not area.miihen.low_road(return_array[0], return_array[1]):
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                     else:
                         # Report duration at the end of Mi'ihen section for all runs.
                         end_time = logs.time_stamp()
@@ -648,7 +696,7 @@ def perform_TAS():
                         logs.write_stats(total_time)
                         game.state = "MRR"
                         game.step = 1
-                        maybe_create_save(save_num=51)
+                        maybe_create_save(save_num=7)
 
             if game.state == "MRR":
                 if game.step == 1:
@@ -663,18 +711,14 @@ def perform_TAS():
                                 if advance_to_aftermath():  # i.e. if this step is successful
                                     game.step = 4  # There is no 3 since Terra Skip found.
                                 else:
-                                    reset.reset_to_main_menu()
-                                    area.dream_zan.new_game(gamestate="reload_autosave")
-                                    load_game.load_save_num(0)
-                                    # Do not change game.state or game.step. Will restart this section.
+                                    reset.game_over_recover()
+                                    
                         
                         else:
                             game_vars.mrr_skip_set(True)
                             game.step = 2
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
                         
                 if game.step == 2:
@@ -687,28 +731,17 @@ def perform_TAS():
                     
                     # Cathall for all the Else statements
                     if game.step == 2:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
-                    '''
-                    if result == 1:
-                        game.step = 4
-                    elif result == 2:
-                        game.state, game.step = reset.mid_run_reset()
-                    else:
-                        game.step = 2
-                        maybe_create_save(save_num=27)
-                    '''
 
                 if game.step == 12:
                     # Formerly step 2, this was the section leading up to battle site.
                     area.mrr.main_path()
                     if memory.main.game_over():
-                        game.state = "game_over_error"
-                    game.step = 13
-                    maybe_create_save(save_num=28)
+                        reset.game_over_recover()
+                    else:
+                        game.step = 13
 
                 if game.step == 13:
                     # Formerly step 3, this was the entire battle site logic.
@@ -724,16 +757,14 @@ def perform_TAS():
                     logs.write_stats(total_time)
                     game.state = "Djose"
                     game.step = 1
-                    maybe_create_save(save_num=29)
+                    maybe_create_save(save_num=8)
 
             if game.state == "Djose":
                 if game.step == 1:
                     if area.djose.path():
                         game.step = 2
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
 
                 if game.step == 2:
                     area.djose.temple()
@@ -742,7 +773,6 @@ def perform_TAS():
                     if game_vars.create_saves():
                         while not pathing.set_movement([66, -227]):
                             pass
-                        maybe_create_save(save_num=30)
 
                 if game.step == 3:
                     area.djose.leaving_djose()
@@ -751,21 +781,21 @@ def perform_TAS():
 
             if game.state == "Moonflow":
                 if game.step == 1:
-                    area.moonflow.arrival()
-                    split_timer()
-                    area.moonflow.south_bank()
-                    game.step = 2
-
-                if game.step == 2:
-                    if area.moonflow.extractor_fight():
-                        maybe_create_save(save_num=31)
+                    if area.moonflow.arrival():
+                        split_timer()
+                        area.moonflow.south_bank()
                         game.step = 3
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
 
                 if game.step == 3:
+                    if area.moonflow.extractor_fight():
+                        game.step = 2
+                        maybe_create_save(save_num=9)
+                    else:
+                        reset.game_over_recover()
+
+                if game.step == 2:
                     area.moonflow.north_bank()
                     game.step = 1
                     game.state = "Guadosalam"
@@ -776,12 +806,12 @@ def perform_TAS():
                             FFXC.set_movement(1, 1)
                         FFXC.set_neutral()
                         memory.main.await_control()
-                        maybe_create_save(save_num=32)
-                        while memory.main.get_map() != 135:
-                            FFXC.set_movement(1, -1)
-                        FFXC.set_neutral()
-                        memory.main.wait_frames(1)
-                        memory.main.await_control()
+                        maybe_create_save(save_num=10)
+                        # while memory.main.get_map() != 135:
+                        #     FFXC.set_movement(1, -1)
+                        # FFXC.set_neutral()
+                        # memory.main.wait_frames(1)
+                        # memory.main.await_control()
 
             if game.state == "Guadosalam":
                 if game.step == 1:
@@ -799,14 +829,11 @@ def perform_TAS():
                 if game.step == 1:
                     plains_battles = area.thunder_plains.south_pathing()
                     if plains_battles == 999:
-                        #game.state, game.step = reset.mid_run_reset()
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        #_, _ = reset.mid_run_reset()
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
                     else:
                         game.step = 2
-                        # maybe_create_save(save_num=33)
 
                 if game.step == 2:
                     area.thunder_plains.agency()
@@ -817,12 +844,10 @@ def perform_TAS():
                     if result:
                         game.state = "Macalania"
                         game.step = 1
-                        maybe_create_save(save_num=34)
+                        maybe_create_save(save_num=11)
                     else:
-                        #game.state, game.step = reset.mid_run_reset()
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        #_, _ = reset.mid_run_reset()
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
             if game.state == "Macalania":
@@ -830,12 +855,10 @@ def perform_TAS():
                     if area.mac_woods.arrival(False):
                         # Successful completion of this area.
                         game.step = 2
+                        maybe_create_save(save_num=12)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
-                    maybe_create_save(save_num=35)
 
                 if game.step == 2:
                     area.mac_woods.lake_road()
@@ -846,11 +869,8 @@ def perform_TAS():
                     if area.mac_woods.lake():
                         area.mac_temple.approach()
                         game.step = 4
-                        maybe_create_save(save_num=36)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
 
                 if game.step == 4:
                     if memory.main.get_map() != 80:
@@ -865,33 +885,26 @@ def perform_TAS():
                         xbox.tap_confirm()
                         xbox.tap_confirm()
                         xbox.tap_confirm()
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
                 if game.step == 5:
                     area.mac_temple.trials()
                     game.step = 6
-                    maybe_create_save(save_num=37)
+                    maybe_create_save(save_num=13)
 
                 if game.step == 6:
                     if area.mac_temple.escape():
                         game.step = 7
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
 
                 if game.step == 7:
                     if area.mac_temple.attempt_wendigo():
                         game.step = 8
-                        maybe_create_save(save_num=38)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
-                        # Do not change game.state or game.step. Will restart this section.
+                        reset.game_over_recover()
+                        
 
                 if game.step == 8:
                     area.mac_temple.under_lake()
@@ -899,7 +912,7 @@ def perform_TAS():
                     game.state = "Home"
                     if game_vars.create_saves():
                         memory.main.click_to_control()
-                        maybe_create_save(save_num=39)
+                        maybe_create_save(save_num=14)
 
             # Home section
             if game.state == "Home":
@@ -907,18 +920,16 @@ def perform_TAS():
                     if area.home.desert():
                         area.home.primer_and_save()
                         game.step = 2
-                        maybe_create_save(save_num=40)
+                        maybe_create_save(save_num=15)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
                 if game.step == 2:
                     area.home.find_summoners()
                     game.step = 1
                     game.state = "rescue_yuna"
-                    maybe_create_save(save_num=41)
+                    maybe_create_save(save_num=16)
 
             # Rescuing Yuna
             if game.state == "rescue_yuna":
@@ -932,9 +943,7 @@ def perform_TAS():
                         area.rescue_yuna.guards()
                         game.step = 2
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
                 if game.step == 2:
@@ -945,17 +954,14 @@ def perform_TAS():
                 if game.step == 3:
                     if area.rescue_yuna.via_purifico():
                         game.step = 4
-                        maybe_create_save(save_num=42)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
                 if game.step == 4:
                     area.rescue_yuna.evrae_altana()
                     game.step = 5
-                    maybe_create_save(save_num=43)
+                    maybe_create_save(save_num=17)
 
                 if game.step == 5:
                     area.rescue_yuna.seymour_natus()
@@ -965,18 +971,6 @@ def perform_TAS():
                     else:
                         game.step = 1
                     game.step = 1
-                    if game_vars.create_saves():
-                        maybe_create_save(save_num=44)
-                        '''
-                        FFXC.set_movement(0, -1)
-                        memory.main.await_event()
-                        FFXC.set_neutral()
-                        memory.main.await_control()
-                        maybe_create_save(save_num=44)
-                        FFXC.set_movement(1, 1)
-                        memory.main.await_event()
-                        FFXC.set_neutral()
-                        '''
 
             # Gagazet section
             if game.state == "Gagazet":
@@ -1017,9 +1011,7 @@ def perform_TAS():
                         logger.debug("Mark 2")
                         game.step = 32
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                     
                 if game.step == 32:
                     if area.ne_armor.drop_hunt():
@@ -1035,9 +1027,7 @@ def perform_TAS():
                             logger.warning(e)
                         game.step = 3
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
 
                 if game.step == 3:
                     area.gagazet.to_the_ronso()
@@ -1054,7 +1044,6 @@ def perform_TAS():
                     else:
                         area.gagazet.to_the_ronso(checkpoint=6)
                         game.step = 4
-                    # maybe_create_save(save_num=45) # Placeholder.
                     # This save is used for immediately before climbing Gagazet.
                     # However, it does not properly save automatically.
                     # Must be created manually.
@@ -1066,11 +1055,9 @@ def perform_TAS():
                 if game.step == 5:
                     if area.gagazet.flux():
                         game.step = 6
-                        maybe_create_save(save_num=46)
+                        maybe_create_save(save_num=18)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         # Do not change game.state or game.step. Will restart this section.
 
                 if game.step == 6:
@@ -1078,11 +1065,17 @@ def perform_TAS():
                     game.step = 7
 
                 if game.step == 7:
-                    if area.gagazet.cave():
-                        area.gagazet.wrap_up()
-                        game.step = 1
-                        game.state = "Zanarkand"
-                        maybe_create_save(save_num=47)
+                    gagazet_checkpoint = 0
+                    while gagazet_checkpoint != 999:
+                        gagazet_checkpoint = area.gagazet.cave(gagazet_checkpoint)
+                        logger.debug(f"Exit checkpoint: {gagazet_checkpoint}")
+                        if gagazet_checkpoint != 999:
+                            reset.game_over_recover()
+
+                    area.gagazet.wrap_up()
+                    game.step = 1
+                    game.state = "Zanarkand"
+                    maybe_create_save(save_num=19)
                 
                 if game.step == 10:
                     nemesis.changes.calm_lands_1()
@@ -1151,31 +1144,23 @@ def perform_TAS():
 
                 if game.step == 4:
                     if area.zanarkand.sanctuary_keeper():
-                        area.zanarkand.yunalesca_prep()
+                        under_levelled_sk = area.zanarkand.yunalesca_prep()
                         game.step = 5
-                        maybe_create_save(save_num=48)
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                         game.step = 2
-                        # Do not change game.state or game.step. Will restart this section.
 
                 if game.step == 5:
                     if area.zanarkand.yunalesca():
                         game.step = 6
                     else:
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
-                        # Do not change game.state or game.step. Will restart this section.
-                        #game.state, game.step = reset.mid_run_reset()
+                        reset.game_over_recover()
 
                 if game.step == 6:
-                    area.zanarkand.post_yunalesca()
+                    area.zanarkand.post_yunalesca(under_levelled_sk=under_levelled_sk)
                     game.step = 1
                     game.state = "Sin"
-                    maybe_create_save(save_num=49)
+                    maybe_create_save(save_num=20)
 
             # Sin section
             if game.state == "Sin":
@@ -1194,7 +1179,6 @@ def perform_TAS():
                         game.step = 1
                     else:
                         game.step = 3
-                    maybe_create_save(save_num=50)
 
                 if game.step == 3:
                     # Up to and including Seymour Omnis
@@ -1202,9 +1186,7 @@ def perform_TAS():
                         game.step = 4
                     else:
                         # Seymour fail/death
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
                 
                 if game.step == 4:
                     # After Seymour Omnis
@@ -1214,8 +1196,10 @@ def perform_TAS():
                 if game.step == 5:
                     area.sin.execute_egg_hunt()
                     final_battle = True
-                    if game_vars.nemesis() or game_vars.platinum():
+                    if game_vars.nemesis():
                         final_battle = battle.main.bfa_nem()
+                    elif game_vars.platinum():
+                        final_battle = battle.main.bfa_plat()
                     else:
                         final_battle = battle.boss.bfa()
                         if final_battle:
@@ -1223,44 +1207,31 @@ def perform_TAS():
                     if final_battle:
                         game.state = "End"
                     else:
-                        game.state, game.step = reset.mid_run_reset()
+                        _, _ = reset.mid_run_reset()
                     logger.debug(f"State: {game.state}")
                     logger.debug(f"Step: {game.step}")
 
             # Platinum section
             if game.state == "Platinum":
                 if game.step == 1:
-                #     # This is just for testing, to skip Blitzball for now.
-                #     game.state = "Nem_Farm"
-                #     if nemesis.advanced_farm.complete_check(phase=5):
-                #         game.step = 11
-                #     else:
-                #         game.step = 4
-                # if game.step == 11:
-                    # These are the ones we can quickly add from the showcase.
-                    logger.warning("Plat 1 start")
-                    write_big_text(f"Back to Boats")
-                    area.platinum.jecht_shot()
-                    area.platinum.blitzball_recruit_tour()
-                    write_big_text(f"First games (1)")
-                    area.platinum.blitz_game(first_game=True, jecht_shot=True)
-                    write_big_text(f"First games (2)")
-                    area.platinum.blitz_game()
-                    area.platinum.blitz_force_reward(0x011F)
+                    if not game_vars.plat_check_skip_blitz():
+                        logger.warning("Plat 1 start")
+                        write_big_text(f"Back to Boats")
+                        area.platinum.jecht_shot()
+                        area.platinum.blitzball_recruit_tour()
+                        write_big_text(f"First games (1)")
+                        area.platinum.blitz_game(first_game=True, jecht_shot=True)
+                        write_big_text(f"First games (2)")
+                        area.platinum.blitz_game()
+                        area.platinum.blitz_force_reward(0x011F)
 
-                    while not memory.main.wakka_od_learned()[1]:
-                        for i in range(3):
-                            write_big_text(f"Attack Reels, game {i+1} of 3")
-                            area.platinum.blitz_game(tourney=True)
-                        if not memory.main.wakka_od_learned()[1]:
-                            area.platinum.blitz_remake_tourney(0x011F)
-                    split_timer()
-                    
-                    # write_big_text("Saving to save number 2")
-                    
-                    # save_sphere.touch_and_save(
-                    #     save_num=2, game_state=game.state, step_count=game.step
-                    # )
+                        while not memory.main.wakka_od_learned()[1]:
+                            for i in range(3):
+                                write_big_text(f"Attack Reels, game {i+1} of 3")
+                                area.platinum.blitz_game(tourney=True)
+                            if not memory.main.wakka_od_learned()[1]:
+                                area.platinum.blitz_remake_tourney(0x011F)
+                        split_timer()
 
                     game.state = "Nem_Farm"
                     if nemesis.advanced_farm.complete_check(phase=5):
@@ -1272,45 +1243,72 @@ def perform_TAS():
 
                 elif game.step == 2:
                     nemesis.advanced_farm.full_farm(phase=9)
-                    area.platinum.showcase_1()
+                    area.platinum.perform_cactuars()
+                    split_timer()
+                    area.platinum.all_chocobos()
+                    split_timer()
+                    area.platinum.butterflies()
+                    split_timer()
+                    area.platinum.caldabolg()
                     game.step = 13
                 
+                elif game.step == 3:
+                    area.platinum.sphere_preload()
+                    split_timer()
+                    game.state = "Nem_Farm"
+                    game.step = 14
+                    
+                elif game.step == 4:
+                    # split_timer()
+                    game.step = 5
+                
+                elif game.step == 5:
+                    if memory.main.get_item_count(110) == 0:
+                        area.platinum.stolen_primer()
+                    area.platinum.plat_odap_weapons()
+                    # Now performed before the power farm grind.
+                    game.step = 6
+                
+                elif game.step == 6:
+                    area.platinum.plat_power_farm(stop_at=45)
+                    logger.debug("Should now be at 45 percent complete")
+                    time.sleep(30)
+                    area.platinum.next_blitzball()
+                    area.platinum.plat_power_farm(stop_at=60)
+                    logger.debug("Should now be at 60 percent complete")
+                    time.sleep(30)
+                    area.platinum.next_blitzball()
+                    area.platinum.plat_power_farm(stop_at=75)
+                    area.platinum.next_blitzball()
+                    area.platinum.plat_power_farm(stop_at=90)
+                    area.platinum.next_blitzball()
+                    area.platinum.plat_power_farm(stop_at=100)
+                    split_timer()
+                    game.step = 20
+                    
                 elif game.step == 13:
                     area.platinum.farming_power_spheres()
                     game.state = "Nem_Farm"
                     game.step = 10
-                
-                elif game.step == 3:
-                    area.platinum.showcase_2()
-                    # save_sphere.touch_and_save(
-                    #     save_num=3, game_state=game.state, step_count=game.step
-                    # )
-                    game.state = "Nem_Arena"
-                    game.step = 1
-                    # game.step = 4
-                    
-                elif game.step == 4:
-                    area.platinum.showcase_3()  # This actually does nothing.
-                    # save_sphere.touch_and_save(
-                    #     save_num=4, game_state=game.state, step_count=game.step
-                    # )
-                    game.state = "Nem_Arena"
-                    game.step = 1
-                
-                elif game.step == 5:
-                    area.platinum.plat_finish_1()
-                    # Entry point after Nemesis goes down.
-                    game.step = 6
-                
-                elif game.step == 6:
-                    area.platinum.plat_finish_2()
+
+                elif game.step == 20:
+                    area.platinum.jupiter_sigil_start()
+                    split_timer()
+                    game.step = 22
+
+                elif game.step == 22:
+                    area.platinum.sun_crest()
+                    area.platinum.finish_celestials()
                     game.step = 7
                 
-                elif game.step == 7:
-                    area.platinum.plat_finish_3()
-                    # After Penance, merge back into the Sin line.
-                    game.state = "Sin"
-                    game.step = 3
+                elif game.step == 27:
+                    area.platinum.plat_equip_celestials()
+                    area.platinum.plat_dark_aeons()
+                    area.platinum.penance()
+                    split_timer()
+                    game.state = "Nem_Arena"
+                    game.step = 1
+                
 
             # Nemesis farming section
             if game.state == "Nem_Farm":
@@ -1323,19 +1321,19 @@ def perform_TAS():
                         pass
                     while not nemesis.arena_prep.calm(cap_num=1, airship_return=False):
                         pass
-                    # maybe_create_save(save_num=51)
                     game.step = 2
 
                 if game.step == 2:
+                    if game_vars.platinum:
+                        nemesis.arena_prep.beef_up()
                     nemesis.arena_prep.kilika_shop()
+                    split_timer()
                     logger.debug("===Kilika shop to farm")
                     nemesis.arena_prep.kilika_farm(cap_num=1, checkpoint=3)
                     nemesis.arena_prep.besaid_farm(cap_num=1)
                     if game_vars.platinum():
                         nemesis.advanced_farm.full_farm(phase=1)
-                    
                     game.step = 3
-                    maybe_create_save(save_num=52)
 
                 if game.step == 3:
                     nemesis.arena_prep.mac_woods(cap_num=1)
@@ -1346,69 +1344,68 @@ def perform_TAS():
                         logger.warning("Switching to Plat 1 section")
                     else:
                         game.step = 4
-                        maybe_create_save(save_num=53)
 
                 if game.step == 4:
                     write_big_text("Crafting OD to AP")
                     nemesis.arena_prep.od_to_ap()
+                    split_timer()
                     game.step = 5
-                    maybe_create_save(save_num=54)
 
                 if game.step == 5:
                     nemesis.arena_prep.besaid_farm(cap_num=10)
                     nemesis.arena_prep.kilika_farm(cap_num=10)
                     game.step = 6
-                    maybe_create_save(save_num=55)
 
                 if game.step == 6:
                     nemesis.advanced_farm.full_farm(phase=3)
                     game.step = 7
-                    maybe_create_save(save_num=56)
+                    maybe_create_save(save_num=21)
 
                 if game.step == 7:
                     write_big_text(f"Money Farm")
                     nemesis.arena_prep.kilika_money()
-                    write_big_text(f"Auto-Phoenix Prep")
-                    nemesis.arena_prep.auto_phoenix()
+                    split_timer()
                     write_big_text(f"Yojimbo Unlock")
                     nemesis.arena_prep.stolen_fayth_cave(just_yojimbo=True)
+                    write_big_text(f"Auto-Phoenix Prep")
+                    nemesis.arena_prep.auto_phoenix()
+                    split_timer()
                     if game_vars.platinum():
                         area.platinum.lv1_locks()
                     game.step = 8
-                    maybe_create_save(save_num=57)
 
                 if game.step == 8:
                     nemesis.advanced_farm.full_farm(phase=4)
                     # nemesis.advanced_farm.full_farm(phase=7)
                     game.step = 9
-                    maybe_create_save(save_num=58)
 
                 if game.step == 9:
                     nemesis.arena_prep.arena_return()
                     nemesis.arena_prep.lv1_bribe()
                     nemesis.arena_prep.quick_levels(force_levels=27, mon="don_tonberry")
                     nemesis.arena_prep.one_mp_weapon()
-                    game.step = 90  # Divert for Nova logic.
+                    area.platinum.rikku_provoke()
+                    split_timer()
+                    game.step = 90  # Useful for making a nice save file. :D
 
                 if game.step == 90:
                     if area.platinum.nova():
-                        if game_vars.platinum():
-                            game.state = "Platinum"
-                            game.step = 2
-                        else:
-                            # Phase 5 farm
-                            game.step = 10
-                            maybe_create_save(save_num=59)
+                        game.step = 80
                     else:
                         # Ultima/Omega failure
                         xbox.menu_a()
                         xbox.menu_b()
-                        reset.reset_to_main_menu()
-                        area.dream_zan.new_game(gamestate="reload_autosave")
-                        load_game.load_save_num(0)
+                        reset.game_over_recover()
+
+                if game.step == 80:
+                    maybe_create_save(save_num=22)
+                    if game_vars.platinum():
+                        game.state = "Platinum"
+                        game.step = 2
+                    else:
+                        game.step = 10
 
                 if game.step == 10:
-                    area.platinum.rikku_provoke()
                     # area.platinum.armor_fix()
                     if game_vars.platinum():
                         # More power spheres for the grid
@@ -1417,36 +1414,40 @@ def perform_TAS():
                     split_timer()
                     # Back to arena for auto-life and auto-haste
                     game.step = 11
-                    maybe_create_save(save_num=60)
 
                 if game.step == 11:
                     if game_vars.nem_checkpoint_ap() < 27:
                         game_vars.set_nem_checkpoint_ap(27)
                     logger.info(f"Attack Reels check: {memory.main.wakka_od_learned()[1]}")
-                    if game_vars.platinum() and not memory.main.wakka_od_learned()[1]:
+                    if game_vars.plat_check_skip_blitz():
+                        game.step = 12
+                    elif game_vars.platinum() and not memory.main.wakka_od_learned()[1]:
                         logger.warning("Flipping to Plat logic")
                         game.state = "Platinum"
                         game.step = 1
                     else:
                         game.step = 12
-                        maybe_create_save(save_num=61)
 
                 if game.step == 12:
                     if not game_vars.platinum():
                         nemesis.arena_prep.gagazet(short=True)
-                    nemesis.advanced_farm.full_farm(phase=6)
-                    nemesis.advanced_farm.full_farm(phase=8)
                     game.step = 13
-                    split_timer()
-                    maybe_create_save(save_num=62)
+                    maybe_create_save(save_num=23)
 
                 if game.step == 13:
+                    nemesis.advanced_farm.full_farm(phase=6)
+                    nemesis.advanced_farm.full_farm(phase=8)
                     if game_vars.platinum():
-                        if not memory.main.wakka_od_learned()[3]:
-                            while not memory.main.wakka_od_learned()[3]:
-                                area.platinum.next_blitzball()
-                        area.platinum.jupiter_sigil_start()
+                        game.state = "Platinum"
+                        game.step = 3
+                    else:
                         game.step = 14
+                    split_timer()
+                    
+
+                if game.step == 14:
+                    if game_vars.platinum():
+                        pass
                     else:
                         nemesis.arena_prep.final_push_updates(stage=0)
                         area.chocobos.all_races()
@@ -1460,31 +1461,33 @@ def perform_TAS():
                         area.chocobos.sun_sigil(godhand=0, baaj=0)
                         nemesis.arena_prep.final_push_updates(stage=3)
                         area.chocobos.upgrade_celestials(godhand=0, baaj=0, Tidus_only=True)
-                        game.step = 14
-                        maybe_create_save(save_num=63)
+                    game.step = 15
+                    maybe_create_save(save_num=24)
 
-                if game.step == 14:
+                if game.step == 15:
                     nemesis.arena_prep.final_push_updates(stage=4)
                     nemesis.arena_prep.final_armor()
                     nemesis.arena_prep.final_push_updates(stage=5)
                     logger.info("Nemesis Prep is complete. Ready to start battles. (1)")
-                    split_timer()
+                    if game_vars.nemesis():
+                        split_timer()
 
                     if game_vars.platinum():
                         area.platinum.return_to_airship()
                         game.state = "Platinum"
-                        game.step = 3
+                        game.step = 4
                     else:
                         game.state = "Nem_Arena"
                         game.step = 1
                 
                 if game.step == 99:
                     # Use this to load directly into Platinum logic
-                    # game.state = "Platinum"
-                    # area.platinum.showcase_2(jump_in_from_save=True)
+                    game.state = "Platinum"
                     # game.state = "Nem_Arena"
-                    game.state = "Nem_Farm"
-                    game.step = 8
+                    # game.state = "Nem_Farm"
+                    game.step = 4
+                    # memory.main.set_tidus_slvl(90)
+                    
 
                     # game_vars.plat_triple_ap_check()[1] = 1
                     # game_vars.plat_triple_ap_check()[2] = 1
@@ -1503,10 +1506,10 @@ def perform_TAS():
                     logger.warning(f"Loading into state {game.state} step {game.step}")
                     
                 if game.step == 100:
-                    # game.state = "Platinum"
-                    # game.step = 6
-                    game.state = "Nem_Farm"
-                    game.step = 12
+                    game.state = "Platinum"
+                    game.step = 6
+                    # game.state = "Nem_Farm"
+                    # game.step = 12
                     game_vars.plat_triple_ap_check()[1] = 1
                     game_vars.plat_triple_ap_check()[2] = 1
                     game_vars.plat_triple_ap_check()[3] = 1
@@ -1514,10 +1517,28 @@ def perform_TAS():
                     game_vars.plat_triple_ap_check()[5] = 1
                     game_vars.plat_triple_ap_check()[6] = 1
                     game_vars.set_nem_checkpoint_ap(27)
-                    #nemesis.arena_select.add_airship_unlocked_location("Baaj")
-                    #nemesis.arena_select.add_airship_unlocked_location("Mushroom Rock")
+                    nemesis.arena_select.add_airship_unlocked_location("Baaj")
+                    nemesis.arena_select.add_airship_unlocked_location("Mushroom Rock")
                     nemesis.arena_select.add_airship_unlocked_location("Omega")  # Nem_Farm 1
-                    memory.main.check_nea_armor()
+                    memory.equipment.check_nea_armor()
+                    logger.warning(f"Loading into state {game.state} step {game.step}")
+
+                if game.step == 121:
+                    game.state = "Platinum"
+                    game.step = 5
+                    # game.state = "Nem_Farm"
+                    # game.step = 12
+                    game_vars.plat_triple_ap_check()[1] = 1
+                    game_vars.plat_triple_ap_check()[2] = 1
+                    game_vars.plat_triple_ap_check()[3] = 0
+                    game_vars.plat_triple_ap_check()[4] = 1
+                    game_vars.plat_triple_ap_check()[5] = 1
+                    game_vars.plat_triple_ap_check()[6] = 1
+                    game_vars.set_nem_checkpoint_ap(27)
+                    nemesis.arena_select.add_airship_unlocked_location("Baaj")
+                    nemesis.arena_select.add_airship_unlocked_location("Mushroom Rock")
+                    nemesis.arena_select.add_airship_unlocked_location("Omega")  # Nem_Farm 1
+                    memory.equipment.check_nea_armor()
                     logger.warning(f"Loading into state {game.state} step {game.step}")
 
             # Nemesis Arena section
@@ -1530,7 +1551,8 @@ def perform_TAS():
 
                 if game.step == 2:
                     if game_vars.platinum():
-                        nemesis.arena_battles.juggernaut_single()
+                        pass
+                        # nemesis.arena_battles.juggernaut_single()
                     else:
                         nemesis.arena_battles.juggernaut_farm()
                     game_vars.print_arena_status()
@@ -1554,24 +1576,17 @@ def perform_TAS():
                 if game.step == 6:
                     nemesis.arena_battles.nemesis_battle()
                     game.step = 7
-                    maybe_create_save(save_num=63)
+                    # maybe_create_save(save_num=25)
                     split_timer()
 
                 if game.step == 7:
-                    if game_vars.platinum():
-                        game.state = "Platinum"
-                        game.step = 5
-
-                        # For testing, we want to do these two steps.
-                        # It will self-recover afterwards.
-                        # nemesis.arena_select.return_to_airship()
-                        # save_sphere.touch_and_save(
-                        #     save_num=170, game_state=Nem_Farm, step_count=99
-                        # )
-                    else:
-                        nemesis.arena_battles.return_to_sin()
-                        game.state = "Sin"
-                        game.step = 3
+                    # if game_vars.platinum():
+                    #     game.state = "Platinum"
+                    #     game.step = 5
+                    # else:
+                    nemesis.arena_battles.return_to_sin()
+                    game.state = "Sin"
+                    game.step = 3
 
             '''
             # End of game section
@@ -1593,9 +1608,8 @@ def perform_TAS():
             logging.exception(e)
             sys.exit(0)
 
-    logger.info("Time! The game is now over.")
-
     if memory.main.get_story_progress() > 3210:
+        logger.info("Time! The game is now over.")
         end_time = logs.time_stamp()
         total_time = end_time - game.start_time
         bcount = game_vars.ne_extra_battles()
@@ -1607,12 +1621,14 @@ def perform_TAS():
         try:
             adj_time = total_time - timedelta(seconds=blitz_duration)
             logger.debug(f"Time checks: {total_time} | {blitz_duration} | {adj_time}")
+            write_big_text(f"ADJ TIME: {adj_time}")
             if (
                 blitz_duration != None and
                 not truerng and
                 not game_vars.nemesis() and
                 not game_vars.story_mode() and
-                game_vars.csr() == True
+                game_vars.csr() == True and
+                not game_vars.create_saves()
             ):
                 if game_vars.get_blitz_win():
                     logger.debug(f"Writing seed results to memory: {adj_time}")
@@ -1627,7 +1643,7 @@ def perform_TAS():
                     )
                 else:
                     logger.debug(f"Do not write seed results to memory for Blitz loss.")
-                write_big_text(f"ADJ TIME: {adj_time}")
+                
             else:
                 logger.info(f"Identified run started as a test, no results to confirm.")
         except Exception as e:

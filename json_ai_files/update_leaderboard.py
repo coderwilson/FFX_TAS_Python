@@ -1,7 +1,8 @@
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 import os
 from random import choice
+import random
 
 class TimedeltaTracker:
     def __init__(self, seed_num, delta):
@@ -27,6 +28,19 @@ class TrackerManager:
     def get_seed_count(self):
         return self.count
 
+    def get_seed_rank(self, seed_num):
+        """Returns the rank (1-based position) of a specific seed, or 'N/A' if not found."""
+        if self.count == 0:
+            self.build_results()
+        # Ensure it's ordered so .order is populated correctly
+        self.order_by_timedelta()
+        
+        target = str(seed_num)
+        for tracker in self.trackers:
+            if str(tracker.seed_num) == target:
+                return tracker.order
+        return "N/A"
+
     def order_by_timedelta(self):
         if self.count == 0:
             self.build_results()
@@ -42,6 +56,14 @@ class TrackerManager:
         self.order_by_timedelta()
         # Return the top five
         return self.trackers[:10]
+
+    def get_all_runs(self):
+        if self.count == 0:
+            self.build_results()
+        # Make sure it's ordered first
+        self.order_by_timedelta()
+        # Return the top five
+        return self.trackers[:256]
 
     def find_missing_seeds(self):
         with open(resultpath, "r") as fp:
@@ -176,6 +198,55 @@ class TrackerManager:
                             best_variant = variant
         #print(f"Variant found: {best_variant}")
         return best_variant
+    
+    # Select a seed based on lottery pick.
+    # 30% weight based on rank, 70% based on timedelta
+    # We should see good runs float to the top.
+    def run_lottery(self):
+        self.order_by_timedelta()
+        if not self.trackers:
+            return None
+
+        # Helper function to convert string to timedelta
+        def parse_delta(delta_val):
+            if isinstance(delta_val, timedelta):
+                return delta_val
+            # Assuming format "H:M:S" or "M:S" - Adjust strptime as needed
+            # If your JSON has "0:12:34", this works:
+            try:
+                t = datetime.strptime(delta_val, "%H:%M:%S")
+                return timedelta(hours=t.hour, minutes=t.minute, seconds=t.second)
+            except ValueError:
+                # Fallback for "M:S" format
+                t = datetime.strptime(delta_val, "%M:%S")
+                return timedelta(minutes=t.minute, seconds=t.second)
+
+        # Convert all deltas to numeric seconds for the math
+        seconds_list = [parse_delta(t.delta).total_seconds() for t in self.trackers]
+        min_d, max_d = min(seconds_list), max(seconds_list)
+        
+        weights = []
+        for i, t in enumerate(self.trackers):
+            current_seconds = seconds_list[i]
+            
+            # Normalize: 0 (worst) to 1 (best)
+            if max_d == min_d:
+                norm_val = 1.0
+            else:
+                norm_val = (max_d - current_seconds) / (max_d - min_d)
+            
+            # Combine Rank (0.3) and Performance (0.7)
+            rank_weight = 1.0 - (t.order - 1) / self.count
+            weights.append((rank_weight * 0.3) + (norm_val * 0.7))
+
+        winner = random.choices(self.trackers, weights=weights, k=1)[0]
+        
+        return {
+            "seed_num": winner.seed_num,
+            "position": winner.order,
+            "best_adj": winner.delta
+        }
+
 
 
 resultpath = os.path.join("json_ai_files", "seed_results.json")
@@ -207,24 +278,26 @@ def build_file_str():
 
     file_str = "RNG Seed Leaderboard, Real-time minus Blitzball\n"
     top_runs = seed_results.get_top_runs()
+    # top_runs = seed_results.get_all_runs()
+    
     i = 1
-    try:
-        for result in top_runs:
+    for result in top_runs:
+        try:
             file_str += f"{i:>4}: {result.seed_num:>3},  {result.delta} "
 
-            variant = seed_results.get_best_variant_for_seed(str(result.seed_num))
-            file_str += f"({variant}) "
+            # variant = seed_results.get_best_variant_for_seed(str(result.seed_num))
+            # file_str += f"({variant}) "
 
             battle_count = seed_results.get_manip_battle_count(str(result.seed_num))
             if battle_count == '0':
                 battle_count = "skip"
 
-            _, _, seed_percent = seed_results.get_seed_exploration_percentage(result.seed_num)
-            file_str += f"({seed_percent}%)\n"
+            # _, _, seed_percent = seed_results.get_seed_exploration_percentage(result.seed_num)
+            file_str += "\n"
             
             i += 1
-    except:
-        pass
+        except Exception as e:
+            print(f"Failed to process seed {result.seed_num}: {e}")
     
     try:
         # If you want all exploration, go with this:

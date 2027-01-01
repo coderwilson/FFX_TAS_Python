@@ -5,8 +5,13 @@ import screen
 import logs
 import memory.get
 import memory.main
-from memory.main import equipped_weapon_has_ability
-from memory.unlocks import has_ability_unlocked, od_mode_unlocks, od_mode_current
+from memory.equipment import equipped_weapon_has_ability
+from memory.unlocks import (
+    has_ability_unlocked, 
+    od_mode_unlocks, 
+    od_mode_current
+)
+import memory.equipment
 from menu import open_grid, equip_armor
 import memory.sphere_grid
 import menu
@@ -28,20 +33,23 @@ from players import (
 import area.boats
 import reset
 import area.dream_zan
-from area.dream_zan import split_timer
 import load_game
 import area.chocobos
-from json_ai_files.write_seed import write_big_text, write_custom_message
+from json_ai_files.write_seed import write_big_text, current_big_text
 from nemesis.arena_battles import (
     yojimbo_battle,
     recharge_overdrives_overworld,
     juggernaut_farm,
-    vidatu_farm,
+    mdef_farm,
     restock_downs,
-    item_dump,
     basic_quick_attacks,
     zan_ready,
-    recharge_overdrives
+    recharge_overdrives,
+    report_odap_weaps,
+    get_weapon_value,
+    one_eye_battle,
+    mdef_follow_up,
+    battles_5
 )
 from nemesis.arena_select import (
     arena_return,
@@ -49,14 +57,14 @@ from nemesis.arena_select import (
     navigate_to_airship_destination,
     add_airship_unlocked_location,
     remove_airship_unlocked_location,
-    air_ship_destination,
     return_to_airship,
     od_change,
     arena_menu_select,
     start_fight,
     rin_equip_dump,
-    od_check_2,
-    distill_spheres
+    distill_spheres,
+    bribe_return_spheres,
+    item_dump
 )
 from menu_grid import use_and_quit
 import random
@@ -65,8 +73,6 @@ from sphere_grid.completion_functions import (
     max_level_ups,
     stock_all_locks,
     get_grid,
-    nearest_interesting_node,
-    stock_return_sphere,
     restock_mp,
     count_still_locked,
     update_completion_report
@@ -74,6 +80,9 @@ from sphere_grid.completion_functions import (
 from gamestate import game
 from paths.nem import YojimboFarm, OmegaFarm
 from paths.gagazet import GagazetCave
+import rng_track
+import platinum.menu
+from platinum.advanced_farm import report_comrade_state
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -82,14 +91,19 @@ FFXC = xbox.controller_handle()
 
 
 def lv1_locks():
+    arena_return()
     stock_all_locks(limit=1)
-    # stock_all_locks(limit=2)
+    # bribe_lv_4_keys(gil_limit = 1200000)
+    return_to_airship()
 
 def jecht_shot():
     return_to_airship()
-    # air_ship_destination(1)
     navigate_to_airship_destination("Besaid")
     memory.main.await_control()
+    
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
 
     # First to Besaid for a Jecht sphere
     while not pathing.set_movement([-246,-360]):
@@ -153,8 +167,6 @@ def jecht_shot():
     while not pathing.set_movement([-28,92]):
         pass
     pathing.approach_coords([0, 115], click_through=False)
-    #memory.main.wait_seconds(3)
-    #xbox.tap_confirm()
     area.boats.jecht_shot(learn_shot=True)
     memory.main.await_control()
     
@@ -195,6 +207,8 @@ def jecht_shot():
     while not pathing.set_movement([-301,-38]):
         pass
     logger.debug("End of Platinum section, jecht_shot.")
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
     # return_to_airship()
 
 
@@ -207,7 +221,8 @@ def blitzball_recruit_tour(extras:bool = True):
     last_map = memory.main.get_map()
     while last_map == memory.main.get_map():
         FFXC.set_movement(0,-1)
-    write_big_text("Recruiting Zalitz, Defender 2")
+
+    write_big_text("Recruiting Zalitz, Weak-side Defender")
     while not pathing.set_movement([-20,19]):
         pass
     logger.debug("Mark 1")
@@ -245,8 +260,8 @@ def blitzball_recruit_tour(extras:bool = True):
     while not pathing.set_movement([-288,-45]):
         pass
     return_to_airship()
-    write_big_text("Recruiting Ropp, Defender 1")
-    
+
+    write_big_text("Recruiting Ropp, Defensive Midfielder")
     # air_ship_destination(4)
     navigate_to_airship_destination("Mi'ihen Highroad")
     
@@ -313,6 +328,21 @@ def blitzball_recruit_tour(extras:bool = True):
         pass
     return_to_airship()
 
+    write_big_text("Recruiting Brother, Set-up guy (defender)")
+    memory.main.await_control()
+    while not pathing.set_movement([-263,343]):
+        pass
+    while not pathing.set_movement([-255,374]):
+        pass
+    while not pathing.set_movement([-242,387]):
+        pass
+    pathing.blitz_recruit(8526) # Brother, set-up speedster
+    
+    while not pathing.set_movement([-242,387]):
+        pass
+    while not pathing.set_movement([-255,374]):
+        pass
+
 def blitzball_save_sphere() -> bool:
     target_row = 1
 
@@ -327,7 +357,6 @@ def blitzball_save_sphere() -> bool:
         memory.main.wait_frames(3)
 
     while memory.main.get_map() != 347:
-        logger.debug(f"Cursor check: {memory.main.save_menu_cursor()} | {target_row}")
         if memory.main.user_control():
             return blitzball_save_sphere()
         elif memory.main.diag_skip_possible():
@@ -343,6 +372,7 @@ def blitz_game(
     tourney:bool=False, 
     jecht_shot:bool=False
 ):
+    season_success = False
     if memory.main.game_over():
         return False
 
@@ -359,18 +389,19 @@ def blitz_game(
             xbox.menu_up()
         else:
             xbox.menu_b()
-    blitzball.blitz_main.blitz_engage(
+    season_success = blitzball.blitz_main.blitz_engage(
         False, 
         first_match=first_game, 
         tourney=tourney, 
         jecht_shot=jecht_shot
     )
     logger.warning(memory.main.wakka_od_learned())
+    return season_success
 
 def blitz_force_reward(reward_num:int = 99):
     if memory.main.game_over():
         return False
-    save_sphere.touch_and_save(save_num=199)
+    # save_sphere.touch_and_save(save_num=199)
 
     complete = False
     while not complete:
@@ -555,22 +586,34 @@ def blitz_force_season_reward(reward_num:int = 99):
 
 
 def status_reels_start():
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+
     write_big_text("Manipulating Blitz rewards (Status Reels)")
     blitz_force_season_reward(0x0120)
 
-    write_big_text(f"Learning Status Reels\nGame {1} of 10")
+    write_big_text(f"Learning Status Reels")
+    # write_big_text(f"Learning Status Reels\nGame {1} of 10")
     blitz_game(first_game=True)
 
-    write_big_text(f"Learning Status Reels\nGame {2} of 10")
+    # write_big_text(f"Learning Status Reels\nGame {2} of 10")
     blitz_game(jecht_shot=True)
     
 
     for i in range(8):
-        write_big_text(f"Learning Status Reels\nGame {i+3} of 10")
+        # write_big_text(f"Learning Status Reels\nGame {i+3} of 10")
         blitz_game()
+        
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
     return
 
 def aurochs_reels_start():
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+
     blitz_remove_tourney(0x0121)
     blitz_force_reward(0x0121)
 
@@ -584,37 +627,47 @@ def aurochs_reels_start():
     #    # This is to reset for the Jupiter Sigil without losing XP.
     #    # We could reset game data in a later iteration.
     #    blitz_game()
+    
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
 
 def jupiter_sigil_start():
     write_big_text("Manipulating Blitz rewards (Jupiter)")
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
     blitz_force_season_reward(0x0018)
 
-    write_big_text(f"Jupiter Sigil League\nGame {1} of 10")
+    write_big_text(f"Jupiter Sigil League, game 1 / 10")
     blitz_game(first_game=True, jecht_shot=False)
 
-    write_big_text(f"Jupiter Sigil League\nGame {2} of 10")
+    write_big_text(f"Jupiter Sigil League, game 2 / 10")
     blitz_game(jecht_shot=True)
 
-    for i in range(8):
-        write_big_text(f"Jupiter Sigil League\nGame {i+3} of 10")
-        blitz_game()
-    split_timer()
+    while not blitz_game():
+        game_num = memory.main.blitz_completed_games() + 1
+        if game_num == 11:
+            game_num = 1
+        report = f"Jupiter Sigil League, game {game_num} / 10\n"
+        report += current_big_text()
+        write_big_text(report)
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
     save_sphere.touch_and_save(save_num=199)
 
 def next_blitzball():
-    battles = memory.main.wakka_total_battles()
-    drives = memory.main.wakka_od_learned()
-    if (
-        battles > 250 and 
-        drives[1] and not 
-        drives[2]
-    ):
-        status_reels_start()
-        # split_timer()
-    elif battles > 450:
-        if not drives[3]:
-            aurochs_reels_start()
-            # split_timer()
+    if not game_vars.plat_check_skip_blitz():
+        battles = memory.main.wakka_total_battles()
+        drives = memory.main.wakka_od_learned()
+        if (
+            battles > 250 and 
+            drives[1] and not 
+            drives[2]
+        ):
+            status_reels_start()
+        elif battles > 450:
+            if not drives[3]:
+                aurochs_reels_start()
 
 def blitz_rewards_in_luca():
     write_big_text("Collecting Wakka's Celestial")
@@ -642,6 +695,9 @@ def blitz_rewards_in_luca():
         pathing.set_movement([-25,-1])
     
     # Inside the locker room
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
     while not pathing.set_movement([-70,22]):
         pass
     while not pathing.set_movement([-118,24]):
@@ -665,6 +721,8 @@ def blitz_rewards_in_luca():
         FFXC.set_movement(0,-1)
     FFXC.set_neutral()
     memory.main.await_control()
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
 
     # Front of stadium
     while not pathing.set_movement([-296,-52]):
@@ -868,19 +926,26 @@ def blitz_rewards_in_luca():
         pass
     return_to_airship()
 
-def showcase_1():
+def perform_cactuars():
+    area.chocobos.cactuars(godhand=0, baaj=0)
+    area.chocobos.cactuars_finish(godhand=0, baaj=0)
+    platinum.menu.post_cactuar_move()
+
+def all_chocobos():
     area.chocobos.all_races()
     area.chocobos.to_remiem(get_primer=True)
     area.chocobos.remiem_races()
     area.chocobos.leave_temple()
+
+def butterflies():
     area.chocobos.butterflies()
     area.chocobos.upgrade_mirror()
     area.chocobos.spirit_lance(skip_dodges=True)
     
+def caldabolg():
     area.chocobos.sun_sigil(godhand=0, baaj=0)
-    area.chocobos.cactuars(godhand=0, baaj=0)
-    area.chocobos.cactuars_finish(godhand=0, baaj=0)
     area.chocobos.upgrade_celestials(godhand=0, baaj=0, Tidus_only=True)
+
 
 def farming_power_spheres():
     # This must come after showcase_1 or we will soft lock fighting Juggernaut.
@@ -900,22 +965,53 @@ def farming_power_spheres():
 
     write_big_text(f"Power farm STR and MP spheres.")
     juggernaut_farm(include_yojimbo=False)
-    vidatu_farm()
+    mdef_farm()
     menu.equip_weapon(character=0, ability=32781,full_menu_close=True)  # One-MP
     menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     return_to_airship()
 
-def showcase_2(jump_in_from_save:bool=False):
+def sphere_preload():
+    # arena_return(godhand=1, baaj=1)
+    arena_return()
+    unlock_stamina()
+    restock_mp()
+    bribe_lv_4_keys(gil_limit = 1200000)
+    return_to_airship()
+    
+    # if not zan_ready():
+    #     recharge_overdrives(align_zan=True)
+    while memory.main.get_item_count(53) < 99:
+        arena_npc()
+        arena_menu_select(4)
+    # battles_5(completion_version=1)  # Ultima Buster
+    
+    write_big_text("Clear spheres")
+    buy_clear_sheres()
+    write_big_text("Lv.4 Key Spheres")
+    bribe_lv_4_keys(gil_limit = 1200000)
+    return_to_airship()
+
+def sun_crest(jump_in_from_save:bool=False):
     godhand = 0
     baaj=0
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
     if not jump_in_from_save:
         blitz_rewards_in_luca()
         primer_cleanup_1()  # Now performed prior to level grind.
-        # primer_cleanup_2()  # Now performed during the Nova section.
-        split_timer()
         if not zan_ready():
             recharge_overdrives(align_zan=True)
         area.chocobos.sun_crest(godhand=godhand, baaj=baaj, face_bahamut=True, get_crest=False)
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
+
+def finish_celestials():
+    godhand = 0
+    baaj=0
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
     if not zan_ready():
         recharge_overdrives(align_zan=True)
     area.chocobos.besaid_destro(godhand=godhand, baaj=baaj, jecht_sphere=True, checkpoint=12)
@@ -937,14 +1033,11 @@ def showcase_2(jump_in_from_save:bool=False):
     write_big_text("")
 
     area.chocobos.upgrade_celestials(godhand=godhand, baaj=baaj, Yuna=True, Wakka=True)
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
     
-    menu.equip_weapon(character=4, ability=32772,full_menu_close=False)  # Evade & Counter
-    menu.equip_weapon(character=6, ability=32794,full_menu_close=True)  # Gillionaire
-    split_timer()
-
-def showcase_3():
-    # This is just to realign to the regular Nemesis run.
-    arena_return(godhand=1, baaj=1)
+    # menu.equip_weapon(character=4, ability=32772,full_menu_close=False)  # Evade & Counter
+    # menu.equip_weapon(character=6, ability=32794,full_menu_close=True)  # Gillionaire
 
 
 def buy_clear_sheres():
@@ -980,25 +1073,62 @@ def buy_clear_sheres():
         xbox.menu_b()
         memory.main.wait_seconds(3)
 
+def unlock_stamina():
+    while memory.main.get_item_count(64) < 40:
+        arena_npc()
+        arena_menu_select(4)
+
+def bribe_lv_4_keys(gil_limit:int = 300000):
+    grid_instance = get_grid() # Get the grid instance
+    # Initial Report
+    need4 = grid_instance.get_node_count("Lv. 4 Lock")
+    slot = memory.main.get_item_slot(84)
+    current4 = memory.main.get_item_count_slot(slot)
+    gil = memory.main.get_gil_value()
+    write_big_text(f"Lv.4 Key Spheres - {current4}/{need4}\nGil: {gil}\nStop at {gil_limit}")
+    logger.manip(f"Stock 4: {need4} - {current4} = {need4-current4}")
+
+    # Bribe loop
+    while current4 < need4 and memory.main.get_gil_value() > gil_limit:
+        memory.main.update_formation(Tidus, Wakka, Rikku)
+        arena_npc()
+        arena_menu_select(1)
+        start_fight(area_index=8, monster_index=7)
+
+        battle.main.bribe_battle(spare_change_value=220000)
+        arena_menu_select(4)
+
+        # Report update
+        need4 = grid_instance.get_node_count("Lv. 4 Lock")
+        slot = memory.main.get_item_slot(84)
+        current4 = memory.main.get_item_count_slot(slot)
+        write_big_text(f"Lv.4 Key Spheres - {current4}/{need4}")
+        logger.manip(f"Stock 4: {need4} - {current4} = {need4-current4}")
 
 def steal_lv_4_keys():
     stock_all_locks(limit=4)
 
-
 def cactuar_levels_battle():
-    write_big_text("Farming XP via Cactuars")
+    # report_comrade_state()
+    report_odap_weaps()
     update_completion_report()
     haste = False
     while memory.main.battle_active():
         if memory.main.turn_ready():
             if not haste:
-                if has_ability_unlocked(
+                char_str = memory.main.name_from_number(CurrentPlayer().raw_id())
+                haste_unlocked = has_ability_unlocked(
                     character_index=CurrentPlayer().raw_id(),
                     ability_name="Haste"
-                ):
+                )
+                if haste_unlocked:
+                    logger.debug(f"{char_str} does indeed know Haste")
+                    memory.main.wait_frames(2)
                     CurrentPlayer().cast_white_magic_spell_by_name("Haste", target_id=20)
                     haste = True
                 else:
+                    logger.debug(f"{char_str} has not yet learned Haste")
+                    memory.main.wait_frames(2)
                     CurrentPlayer().defend()
             elif memory.main.get_item_count_slot(memory.main.get_item_slot(6)) < 2:
                 battle.main.flee_all()
@@ -1010,21 +1140,41 @@ def cactuar_levels_battle():
     logger.debug("Now back in control.")
 
 
-def tonberry_levels_battle():
-    write_big_text("Farming XP via Tonberries")
+def tonberry_levels_battle(include_yuna:bool=False):
+    # report_comrade_state()
+    report_odap_weaps()
     # write_custom_message(f"Nemesis stage 4.5\nOD > AP on Stoic\nfor massive AP\n{game.state} {game.step}")
     screen.await_turn()
     tidus_turns = 0
     while memory.main.battle_active():
         if memory.main.turn_ready():
-            if Tidus.is_turn():
+            if include_yuna and Yuna.is_turn():
                 tidus_turns += 1
-                if tidus_turns == 8:
+                if tidus_turns >= 8:
+                    if not Tidus.active():
+                        battle.main.buddy_swap(Tidus)
+                    elif not Rikku.active():
+                        battle.main.buddy_swap(Rikku)
+                    else:
+                        battle.main.escape_one()
+                else:
+                    Yuna.attack()
+            elif Tidus.is_turn():
+                tidus_turns += 1
+                if tidus_turns >= 8:
                     Tidus.flee()
                 elif memory.main.get_overdrive_battle(character=0) == 100:
                     Tidus.overdrive()
                 else:
                     battle.main.attack()
+            elif Rikku.is_turn() and tidus_turns >= 8:
+                Rikku.flee()
+            elif include_yuna and not Yuna.active():
+                battle.main.buddy_swap(Yuna)
+            elif not include_yuna and not Tidus.active():
+                battle.main.buddy_swap(Tidus)
+            elif not Rikku.active() and tidus_turns >= 8:
+                battle.main.buddy_swap(Rikku)
             else:
                 CurrentPlayer().defend()
 
@@ -1033,157 +1183,374 @@ def tonberry_levels_battle():
     logger.debug("Now back in control.")
 
 
-def get_weapon_value(char:int):
-    try:
-        if not equipped_weapon_has_ability(
-            char_num=char, ability_num=0x8011
-        ):
-            # No OD > AP, no value.
-            return 0
+def mandy_bribe():
+    logger.manip(f"Bribing return spheres")
+    memory.main.wait_frames(90)
+    arena_npc()
+    arena_menu_select(1)
+    start_fight(area_index=10, monster_index=7)
 
-        value = 1
-        if equipped_weapon_has_ability(
-            char_num=char, ability_num=0x8013
-        ):
-            # Triple_AP
-            value += 3
-        elif equipped_weapon_has_ability(
-            char_num=char, ability_num=0x8012
-        ):
-            # Double_AP
-            value += 2
-        if equipped_weapon_has_ability(
-            char_num=char, ability_num=0x800F
-        ):
-            # Triple_OD
-            value += 3
-        elif equipped_weapon_has_ability(
-            char_num=char, ability_num=0x800E
-        ):
-            # Double_OD
-            value += 2
-        return value
-    except:
-        return 0
+    battle.main.bribe_battle(spare_change_value=650000)
+    arena_menu_select(4)
+
+def get_remaining_sgrid_nodes():
+    remaining_stats = [0]*7
+    for i in range(7):
+        remaining_stats[i] = count_still_locked(actor_id=i)
+    return remaining_stats
+
+def get_power_formation():
+    remaining_stats = get_remaining_sgrid_nodes()
+    
+    # Calculate weights for general backfill selection
+    weights = [
+        remaining_stats[i] * get_weapon_value(i)
+        for i in range(7)
+    ]
+
+    # Simple stoic candidates: anyone from index 1 to 6 who still needs nodes and hasn't unlocked Comrade
+    if od_mode_unlocks(2)[2] == 0:
+        stoic_candidates = [
+            i for i in range(1, 7)
+            if remaining_stats[i] > 0 and od_mode_unlocks(i)[2] == 0
+        ]
+        use_tonberry = len(stoic_candidates) == 0
+    else:
+        stoic_candidates = []
+        use_tonberry = True
+
+    power_formation = []
+
+    if not use_tonberry:
+        # --- Cactuar / Stoic Mode ---
+        while len(power_formation) < 3:
+            if len(stoic_candidates) >= 1:
+                power_formation.append(stoic_candidates.pop(0))
+            elif not 3 in power_formation:
+                power_formation.append(3)
+            else:
+                power_formation.append(5)
+    else:
+        # --- Tonberry / Comrade Mode ---
+        # Leader is always Tidus (index 0)
+        if weights[1] != 0:
+            leader = 1
+        else:
+            leader = 0
+        power_formation.append(leader)
+
+        # Pick 2 backfill members with positive lottery weight
+        backfill_pool = [i for i in range(2,7) if i != leader and weights[i] > 0]
+
+        if len(backfill_pool) < 2:
+            fallback_sequence = [4, 6, 5, 3, 2]
+            for candidate in fallback_sequence:
+                if candidate not in backfill_pool and candidate != leader:
+                    backfill_pool.append(candidate)
+
+        bf_weights = [weights[i] if weights[i] > 0 else 1 for i in backfill_pool]
+
+        while len(power_formation) < 3:
+            drawn = random.choices(backfill_pool, weights=bf_weights, k=1)[0]
+            if drawn not in power_formation:
+                power_formation.append(drawn)
+            idx = backfill_pool.index(drawn)
+            backfill_pool.pop(idx)
+            bf_weights.pop(idx)
+
+    return power_formation, use_tonberry
+
+def get_power_formation_legacy():
+    # New version of power formation
+    # Select the three characters with the most remaining levels to be gained.
+    
+    # First, check how many nodes still need to be activated for each character.
+    remaining_stats = get_remaining_sgrid_nodes()
+
+    # Then, initialize the other arrays
+    remaining_array = []
+    comrade_array = []
+    stoic_array = []
+    power_formation = []
+    force_stoic = False
+
+    # Assign characters with remaining nodes depending on having learned Comrade mode.
+    for i in range(1, 7):
+        if remaining_stats[i] > 0:
+            comrade_unlocked = bool(od_mode_unlocks(i)[2])
+            if comrade_unlocked:
+                comrade_array.append((i, remaining_stats[i], get_weapon_value(i)))
+            else:
+                stoic_array.append((i, remaining_stats[i], get_weapon_value(i)))
+
+    # Re-combine the first three, selecting stoic first.
+    # Once everyone has learned Comrade (except Tidus), we can switch to using Tonberry strat.
+    while len(remaining_array) != 3:
+        try:
+            if len(stoic_array) != 0:
+                # Any stoic mode characters get priority, until they learn Comrade.
+                remaining_array.append(stoic_array.pop())
+                force_stoic = True
+            elif not force_stoic and not 0 in comrade_array:
+                remaining_array.append(0)
+            elif len(comrade_array) != 0:
+                remaining_array.append(comrade_array.pop())
+            elif not 1 in comrade_array:
+                remaining_array.append(1)
+            elif not 2 in comrade_array:
+                remaining_array.append(2)
+        except Exception as e:
+            logger.error(f"Error selecting formation: {e}")
+            logger.warning(f"Remaining array: {remaining_array}")
+            logger.warning(f"Stoic array: {stoic_array}")
+            logger.warning(f"Comrade array: {comrade_array}")
+            memory.main.wait_frames(180)
+            break
+
+    # From the resulting characters, perform the lottery to select the final three.
+    remaining_array.sort(
+        key=lambda x: (x[2], x[1]),    # weapon score first, then remaining levels
+        reverse=True
+    )
+    if not force_stoic:
+        # We must have Tidus in party to do Tonberry method.
+        power_formation.append(0)
+    while len(power_formation) < 3 and len(remaining_array) != 0:
+        char = remaining_array.pop(0)
+        char_id = char[0]
+        if char_id not in power_formation:
+            power_formation.append(char_id)
+    
+    fallback_sequence = [0, 1, 4, 2, 3, 5, 6]
+    for candidate in fallback_sequence:
+        if len(power_formation) >= 3:
+            break
+        if candidate not in power_formation:
+            power_formation.append(candidate)
+    
+    # Finally, we want to return if we're doing Cactuar vs Tonberry farming method.
+    tonberry_bool = not force_stoic
+    
+    return power_formation, tonberry_bool
+
+def restore_all_spheres():
+    grid_instance = get_grid()
+
+    power_count = memory.main.get_item_count_slot(memory.main.get_item_slot(70))
+    mana_count = memory.main.get_item_count_slot(memory.main.get_item_slot(71))
+    speed_count = memory.main.get_item_count_slot(memory.main.get_item_slot(72))
+    ability_count = memory.main.get_item_count_slot(memory.main.get_item_slot(73))
+    mdef_count = memory.main.get_item_count(90)
+
+    if mdef_count < min(96, grid_instance.count_remaining_fillers()):
+        mdef_farm()
+    if power_count < 4 or mana_count < 4 or speed_count < 4:
+        distill_spheres()
+    if ability_count < 4:
+        distill_spheres()
 
 
-def power_farm():
+def power_farm(stop_at:int=100):
+    stop_percentage = stop_at / 100.0 # calculates in float values
     if memory.main.get_map() == 374:
         arena_return(godhand=1, baaj=1)
-    remaining_array = [0]*7
-    for i in range(7):
-        remaining_array[i] = count_still_locked(actor_id=i)
-    if memory.main.equipped_armor_has_ability(
+        
+    if memory.equipment.equipped_armor_has_ability(
         char_num=game_vars.ne_armor(), ability_num=0x801D
-    ) and game_vars.ne_armor() != 2:
+    ):
         # Auron does not get auto-phoenix.
         # Everyone else should be sure to equip auto-phoenix again.
         try:
-            menu.equip_armor(character=game_vars.ne_armor(), ability=0x800A)
-        except:
+            menu.equip_best_armor(character=game_vars.ne_armor())
+        except Exception:
             # This char has no Auto-Phoenix. Only occurs for Auron.
             pass
-    
-    while any(remaining_array):
-        
-        if memory.main.get_gil_value() < 10000 or len(memory.main.all_equipment()) > 150:
+
+    # Save tracking for testing/restart purposes
+    remaining_nodes = get_remaining_sgrid_nodes()
+    milestones = [0.18, 0.38, 0.58, 0.78, 0.98]
+    total_nodes_max = 7 * 860
+    initial_completed = total_nodes_max - sum(remaining_nodes)
+
+    completion_percentage = initial_completed / total_nodes_max
+    passed = [m for m in milestones if completion_percentage >= m]
+    last_save_threshold = max(passed) if passed else 0.0
+
+    grid_instance = get_grid()
+
+    while any(remaining_nodes) and completion_percentage < stop_percentage:
+        if memory.main.menu_open():
+            xbox.menu_a()
+
+        # In case we ran out of money earlier, check for Lv4 key needs.
+        lv4_count = memory.main.get_item_count(84)
+        lv4_need = grid_instance.get_node_count("Lv. 4 Lock")
+        if lv4_count == 0 and lv4_need != 0:
+            arena_npc()
+            arena_menu_select(2)
+            item_dump()
+            arena_menu_select(4)
+            menu.auto_sort_equipment()
+            bribe_lv_4_keys()
+
+        # Save milestone check
+        current_completed = total_nodes_max - sum(remaining_nodes)
+        completion_percentage = current_completed / total_nodes_max
+        passed_milestones = [m for m in milestones if completion_percentage >= m]
+
+        if passed_milestones:
+            highest_passed = max(passed_milestones)
+            if highest_passed > last_save_threshold:
+                logger.warning(f"Milestone reached ({highest_passed * 100:.0f}%). Saving...")
+                while not pathing.set_movement([-6, -6]):
+                    pass
+                save_sphere.touch_and_save(save_num=198)
+                last_save_threshold = highest_passed
+
+        # Inventory / Gil checks
+        if memory.main.get_gil_value() < 50000 or len(memory.equipment.all_equipment()) > 150:
             menu.auto_sort_equipment()
             arena_npc()
             arena_menu_select(2)
             item_dump()
             arena_menu_select(4)
             menu.auto_sort_equipment()
-        # od_check_2()
-        power_formation = []
-        for weap_value in range(8,-1,-1):
-            for character in range(1,7): #  Tidus should always be the last.
-                if (
-                    remaining_array[character] != 0 and
-                    get_weapon_value(character) == weap_value and
-                    not character in power_formation and
-                    len(power_formation) < 3
-                ):
-                    power_formation.append(character)
-        if len(power_formation) < 3:
-            for character in range(0,7):
-                if (
-                    not character in power_formation and
-                    len(power_formation) < 3
-                ):
-                    power_formation.append(character)
-        
+
+        if (
+            memory.main.get_item_slot(96) == 255 and
+            memory.main.get_gil_value() > 650000
+        ):
+            logger.warning("Mandragora for return spheres")
+            memory.main.wait_frames(90)
+            mandy_bribe()
+
+        # Get formation and mode selection using helper function
+        power_formation, tonberry_bool = get_power_formation()
+
+        # Equip weapons/armor and set overdrive modes
         for i in range(3):
-            # Find and equip the best weapon.
+            char_idx = power_formation[i]
             logger.warning(f"Selected formation: {power_formation}")
-            best_weap = memory.main.check_any_odap(power_formation[i], prio_odap=True)
-            logger.warning(f"Best weap for {power_formation[i]}: {best_weap}")
-            equip_handles = memory.main.weapon_array_character(power_formation[i])
-            for current_handle in equip_handles:
-                equip_weapon=True
-                for j in range(len(best_weap)):
-                    if not current_handle.has_ability(best_weap[j]):
-                        equip_weapon=False
-                if current_handle.is_equipped():
-                    equip_weapon=False
-                    logger.warning(f"Curr weap for {power_formation[i]}: {current_handle.abilities()}")
-                if equip_weapon: 
-                    menu.equip_weapon(
-                        character=power_formation[i], 
-                        ability_list=best_weap,
-                        full_menu_close=False
-                    )
-            # memory.main.wait_frames(300)
-                
-            # Now set the most preferable overdrive mode.
-            logger.debug(f"Unlocks for {power_formation[i]}: {od_mode_unlocks(power_formation[i])}")
-            logger.debug(f"Current - {od_mode_current(power_formation[i])}")
-            if (
-                od_mode_unlocks(power_formation[i])[2] == 1 and
-                od_mode_current(power_formation[i]) != 2 and
-                power_formation[i] != 0
-            ):
-                od_change(character=power_formation[i], set_od_mode=2, full_menu_close=False)
-            elif (
-                od_mode_current(power_formation[i]) != 0 and
-                (
-                    od_mode_unlocks(power_formation[i])[2] == 0 or
-                    power_formation[i] == 0
+            
+            best_weap = memory.equipment.find_best_odap(char_idx)
+            if best_weap and not best_weap.is_equipped():
+                menu.equip_weapon(
+                    character=char_idx,
+                    ability_list=best_weap.abilities(),
+                    full_menu_close=False
                 )
-            ):
-                od_change(character=power_formation[i], set_od_mode=0, full_menu_close=False)
+            
+            best_armor = memory.equipment.find_best_armor(char_idx, best_conditions=[0x800A])
+            if best_armor and not best_armor.is_equipped():
+                menu.equip_best_armor(
+                    character=char_idx,
+                    full_menu_close=False
+                )
+
+            # Set overdrive mode: Stoic (0) for leader, Comrade (2) for backfills
+            is_leader = (i == 0)
+            if not is_leader and od_mode_unlocks(char_idx)[2] == 1:
+                if od_mode_current(char_idx) != 2:
+                    od_change(character=char_idx, set_od_mode=2, full_menu_close=False)
+            else:
+                if od_mode_current(char_idx) != 0:
+                    od_change(character=char_idx, set_od_mode=0, full_menu_close=False)
+
         memory.main.update_formation(
             power_formation[0],
             power_formation[1],
             power_formation[2]
         )
-        
+        menu.remove_all_nea()
+        memory.main.close_menu()
+
+        # Check MP
+        if any(memory.main.get_actor_mp(char) < 8 for char in power_formation):
+            touch_and_go()
+
+        # Start battle
         arena_npc()
         arena_menu_select(1)
-        if all(element == 0 for element in remaining_array[1:]):
+        
+        if tonberry_bool:
             start_fight(area_index=13, monster_index=9)
-            tonberry_levels_battle()
+            include_yuna = (power_formation[0] == 1)
+            tonberry_levels_battle(include_yuna=include_yuna)
         else:
             start_fight(area_index=13, monster_index=5)
             cactuar_levels_battle()
-        update_completion_report()
+
+        # Restock and maintenance after battle
         arena_menu_select(4)
         restock_downs()
-        response = grid_check()
-        if response == "low_spheres":
-            logger.debug("Low Spheres")
-            distill_spheres()
-        elif response == "low_filler_spheres":
-            logger.debug("Low MP fillers")
+
+        if len(memory.equipment.all_equipment()) > 150 or memory.main.get_gil_value() < 25000:
+            item_dump()
+            
+        if memory.main.get_item_count(90) < min(grid_instance.count_remaining_fillers(), 4):
             restock_mp()
             
-        for i in range(7):
-            remaining_array[i] = count_still_locked(actor_id=i)
-    
-    # All done farming, let's re-equip celestials.
-    menu.auto_sort_equipment()
-    for i in range(7):
-        menu.equip_celestial(i)
-    # memory.main.update_formation(Tidus, Wakka, Rikku)
+        response = grid_check()
+        logger.info(response)
+        while response != "normal_return":
+            # memory.main.wait_frames(90)
+            if response == "out_of_teleports":
+                logger.warning("No Teleports (1)")
+                write_big_text("No Teleports (1)")
+                bribe_return_spheres()
+
+            if response == "low_spheres":
+                memory.main.close_menu()
+                restore_all_spheres()
+            response = grid_check()
+            logger.info(response)
+
+        remaining_nodes = get_remaining_sgrid_nodes()
+        update_completion_report()
+
+        if any(remaining_nodes) and completion_percentage < stop_percentage:
+            result, char = power_farm_one_eye()
+            if result is not None:
+                if result == "aeon":
+                    one_eye_battle(killer="any", drops_for=char, cap_weap=False)
+                elif result == "any":
+                    one_eye_battle()
+                best_odap_weapons()
+
+def power_farm_one_eye() -> str:
+    upgrades_left = int(memory.main.get_item_count(item_num=107) / 10)
+    still_need = memory.equipment.retest_odap_candidates()
+    if True in still_need:
+        if upgrades_left < 1:
+            return None, None
+        next_item_aeon,_ = rng_track.item_to_be_dropped(enemy="one-eye",kill_pref="aeon")
+        next_item_char,_ = rng_track.item_to_be_dropped(enemy="one-eye")
+        if (
+            32787 in next_item_aeon.equip_abilities and
+            next_item_aeon.slots == 3 and
+            still_need[next_item_aeon.equip_owner_alt]
+        ):
+            return "aeon", next_item_aeon.equip_owner_alt
+        elif (
+            32787 in next_item_char.equip_abilities and
+            next_item_char.slots == 3 and
+            next_item_char.equip_owner != 9 and
+            still_need[next_item_aeon.equip_owner]
+        ):
+            return "any", next_item_char.equip_owner
+    return None, None
+
+# def item_dump():
+#     if not memory.main.diag_skip_possible():
+#         arena_npc()
+#     arena_menu_select(2)
+#     memory.main.wait_frames(90)
+#     xbox.menu_right()
+#     xbox.menu_b()
+#     menu.sell_all()
+#     while memory.main.menu_open():
+#         xbox.tap_back()
+
 
 def overdrive_buff(drops_for:int):
     if memory.main.get_item_count_slot(memory.main.get_item_slot(111)) >= 30:
@@ -1212,14 +1579,14 @@ def overdrive_buff(drops_for:int):
         )
 
 def buff_equipped_weapon(char_id:int):
-    ability_array = memory.main.equipped_weapon_current_abilities(char_id)
+    ability_array = memory.equipment.equipped_weapon_current_abilities(char_id)
     logger.info(f"Customizing weapon for {char_id}")
     logger.info(f"Current abilities: {ability_array}")
     used_slots = 0
     for i in range(4):
         if ability_array[i] != 255:
             used_slots += 1
-    total_slots = memory.main.equipped_weapon_slot_count(char_id)
+    total_slots = memory.equipment.equipped_weapon_slot_count(char_id)
 
     # memory.main.wait_frames(90)
     while total_slots > used_slots:
@@ -1232,14 +1599,14 @@ def buff_equipped_weapon(char_id:int):
                 ability_index=0x8011,
                 slot_count=total_slots,
                 navigate_to_equip_menu=True,
-                exit_out_of_current_weapon=True,
-                close_menu=True,
-                full_menu_close=True,
+                exit_out_of_current_weapon=False,
+                close_menu=False,
+                full_menu_close=False,
             )
             used_slots += 1
             action_taken = True
         
-        elif not (equipped_weapon_has_ability(0x800E) or equipped_weapon_has_ability(0x800F)):
+        elif not (equipped_weapon_has_ability(char_num=char_id, ability_num=0x800E) or equipped_weapon_has_ability(char_num=char_id, ability_num=0x800F)):
             if memory.main.get_item_count_slot(memory.main.get_item_slot(111)) >= 30:
                 menu.add_ability(
                     owner=char_id,
@@ -1270,7 +1637,7 @@ def buff_equipped_weapon(char_id:int):
                 used_slots += 1
                 action_taken = True
         
-        elif not (equipped_weapon_has_ability(0x8013) or equipped_weapon_has_ability(0x8012)):
+        elif not (equipped_weapon_has_ability(char_num=char_id, ability_num=0x8013) or equipped_weapon_has_ability(char_num=char_id, ability_num=0x8012)):
             if memory.main.get_item_count_slot(memory.main.get_item_slot(108)) >= 50:
                 menu.add_ability(
                     owner=char_id,
@@ -1303,27 +1670,40 @@ def buff_equipped_weapon(char_id:int):
         # memory.main.wait_frames(90)
         if not action_taken:
             return
-        ability_array = memory.main.equipped_weapon_current_abilities(char_id)
+        ability_array = memory.equipment.equipped_weapon_current_abilities(char_id)
         logger.info(f"Customizing weapon for {char_id}")
         logger.info(f"Current abilities: {ability_array}")
 
 def best_odap_weapons():
     for i in [5,2,1,3,4,6,0]:
-        if game_vars.plat_triple_ap_check()[i]:
-            # ability_array = memory.main.equipped_weapon_current_abilities(i)
-            # if ability_array == [0x8013,0x8011,255,255]:
-            #     overdrive_buff(i)
-            if not equipped_weapon_has_ability(char_num=i, ability_num=0x8013):
-                menu.equip_weapon(character=i, ability=0x8013)
-            buff_equipped_weapon(i)
-        else:
-            chosen_abilities = memory.main.check_any_odap(i)
-            logger.warning(f"Char {i} can equip ability {chosen_abilities}")
-            # memory.main.wait_frames(180)
-            if len(chosen_abilities) != 0:
-                menu.equip_weapon(character=i, ability_list=chosen_abilities)
-                game_vars.plat_triple_ap_check()[i] = 1
-                buff_equipped_weapon(i)
+        handle = memory.equipment.find_best_odap(i)
+        try:
+            if 0x8011 in handle.abilities():
+                if not handle.is_equipped():
+                    menu.equip_weapon(
+                        character=i,
+                        ability_array=handle.abilities()
+                    )
+                game_vars.plat_triple_ap_update(i, 1)
+                if (
+                    memory.main.get_item_count(111) >= 30 and
+                    not 0x800F in handle.abilities()
+                ):
+                    menu.add_ability(
+                        owner=i,
+                        equipment_type=0,
+                        ability_array=handle.abilities(),
+                        ability_index=0x800F,
+                        slot_count=handle.slot_count(),
+                        navigate_to_equip_menu=True,
+                        exit_out_of_current_weapon=True,
+                        close_menu=True,
+                        full_menu_close=True,
+                    )
+            else:
+                game_vars.plat_triple_ap_update(i, 0)
+        except:
+            pass
 
 def prep_back_line():
     write_big_text(f"Now, bribe extra Mega-Phoenix's.")
@@ -1332,7 +1712,7 @@ def prep_back_line():
     start_fight(area_index=9, monster_index=7)
     battle.main.bribe_battle(spare_change_value=250000)
     arena_menu_select(4)
-    write_big_text(f"Let's prep some B-squad equipment.")
+    write_big_text(f"Let's prep some B-squad Armor.")
     
     return_to_airship()
     rin_equip_dump(cap=True, b_squad=True)
@@ -1349,6 +1729,13 @@ def prep_back_line():
     while not pathing.set_movement([-108, -169]):
         pass
 
+    ap_str = f"\nLulu: {game_vars.plat_triple_ap_check()[5]}"
+    ap_str += f"\nYuna: {game_vars.plat_triple_ap_check()[1]}"
+    ap_str += f"\nAuron: {game_vars.plat_triple_ap_check()[2]}"
+    ap_str += f"\nKimahri: {game_vars.plat_triple_ap_check()[3]}"
+    logger.warning(ap_str)
+    memory.main.wait_frames(600)
+
     if (
         game_vars.plat_triple_ap_check()[5] and
         game_vars.plat_triple_ap_check()[1] and
@@ -1357,6 +1744,8 @@ def prep_back_line():
     ):
         logger.info("Everyone has a triple AP weap already.")
         logger.info("There is no need to buy new weapons, only armor.")
+        FFXC.set_neutral()
+        memory.main.wait_frames(6)
         pathing.approach_actor_by_id(8231)
         FFXC.set_neutral()
         memory.main.wait_frames(60)
@@ -1636,9 +2025,9 @@ def prep_back_line():
     else:
         logger.info(f"Not enough Mega.P.downs")
     if memory.main.get_item_count_slot(memory.main.get_item_slot(7)) >= 20:
-        logger.info(f"Kimahri armor (1)")
+        logger.info(f"Wakka armor (1)")
         menu.add_ability(
-            owner=3,
+            owner=4,
             equipment_type=1,
             ability_array=[0x8072, 255, 255, 255],
             ability_index=0x800A,
@@ -1659,33 +2048,58 @@ def prep_back_line():
     return_to_airship()
     arena_return(godhand=1, baaj=1)
 
-def equip_all_odap():
-    for i in range(6):
-        menu.equip_weapon(character=i, ability=0x8011,full_menu_close=False)
-    menu.equip_weapon(character=6, ability=0x8011,full_menu_close=True)
+def stolen_primer():
+    if memory.main.get_map() != 374:
+        return_to_airship()
+    navigate_to_airship_destination("Gagazet")
 
-def plat_finish_1():
+    if not memory.equipment.equipped_armor_has_ability(
+        char_num=game_vars.ne_armor(), ability_num=0x801D
+    ):
+        menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+
+    # Fist, have to get to the cave.
+    last_map = memory.main.get_map()
+    checkpoint = 0
+    while checkpoint < 47:
+        if memory.main.get_map() != last_map:
+            checkpoint += 2
+            FFXC.set_neutral()
+            logger.debug(f"Checkpoint update: {checkpoint}")
+            last_map = memory.main.get_map()
+        elif pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+            checkpoint += 1
+            logger.debug(f"Checkpoint update: {checkpoint}")
+
+    pathing.primer()
+
+    return_to_airship()
+    rin_equip_dump()
+
+def plat_odap_weapons():
     write_big_text("Best weapons")
+    mdef_follow_up(allow_two_slot=True,equip_all=True)
     best_odap_weapons()
-    write_big_text("Clear spheres")
-    buy_clear_sheres()
-    write_big_text("Lv.4 Key Spheres")
-    steal_lv_4_keys()
-    equip_all_odap()
     write_big_text("Prep the B-squad")
     prep_back_line()
-    # primer_cleanup_1()
 
-def plat_finish_2():
+def plat_power_farm(stop_at:int=100):
     write_big_text("Power farm all characters")
-    power_farm()
-    split_timer()
+    power_farm(stop_at=stop_at)
 
+def plat_equip_celestials():
+    menu.auto_sort_equipment()
+    for i in range(7):
+        menu.equip_celestial(i)
+    restock_downs()
+
+def plat_dark_aeons():
     write_big_text("Dark Yojimbo")
     dark_yojimbo()
     write_big_text("Dark Sisters")
     if not zan_ready():
         recharge_overdrives(align_zan=True)
+    memory.main.update_formation(Tidus, Auron, Rikku)
     primer_cleanup_1(sisters_return=True)
     dark_sisters()
     write_big_text("Dark Ixion")
@@ -1700,24 +2114,23 @@ def plat_finish_2():
     dark_anima()
     add_airship_unlocked_location("Penance")
 
-def plat_finish_3():
+def penance():
     write_big_text("Last Boss: Penance!!!")
-    if not zan_ready():
+    if not zan_ready():  # here
         recharge_overdrives(align_zan=True)
     penance()
-    split_timer()
     # write_big_text("Now to get Nova, the last Blue Magic we should need.")
     # nova()
-    # split_timer()
-    write_big_text("What else are we missing?\nWe should put more here.")
+    # write_big_text("What else are we missing?\nWe should put more here.")
     FFXC.set_neutral()
     memory.main.wait_frames(30)
-    navigate_to_airship_destination("Sin")
+    # navigate_to_airship_destination("Sin")
 
 def dark_ixion(baaj:int=1, godhand:int=1):
     if memory.main.get_map() == 307:
         return_to_airship()
     navigate_to_airship_destination(destination_name="Thunder Plains")
+    write_big_text("Final Jecht Sphere")
     od_change(character=4, set_od_mode=0)
     extra_turns = [False]*5
     while not pathing.set_movement([-3,-46]):
@@ -1742,6 +2155,7 @@ def dark_ixion(baaj:int=1, godhand:int=1):
     pathing.approach_coords([60,400])  # Last Jecht Sphere
     FFXC.set_neutral()
     memory.main.click_to_control()
+    write_big_text("Dark Ixion (1)")
     while not pathing.set_movement([77,493]):
         pass
     while not pathing.set_movement([110,704]):
@@ -1788,45 +2202,52 @@ def dark_ixion(baaj:int=1, godhand:int=1):
                     CurrentPlayer().attack()
             else:
                 CurrentPlayer().defend()
-    while memory.main.battle_active():
-        if memory.main.turn_ready():
-            if Tidus.is_turn():
-                if memory.main.get_overdrive_battle(character=0) == 100:
-                    Tidus.overdrive(version=0)
+    while not memory.main.battle_wrap_up_active():
+        while memory.main.battle_active():
+            if memory.main.turn_ready():
+                if Tidus.is_turn():
+                    if memory.main.get_overdrive_battle(character=0) == 100:
+                        Tidus.overdrive(version=0)
+                    else:
+                        Tidus.attack()
+                elif Wakka.is_turn():
+                    if memory.main.get_overdrive_battle(character=4) == 100:
+                        Wakka.overdrive(reels="attack")
+                    else:
+                        CurrentPlayer().attack()
+                elif not Tidus.active():
+                    battle.main.buddy_swap(Tidus)
+                elif not Wakka.active():
+                    battle.main.buddy_swap(Wakka)
+                elif not Rikku.active():
+                    battle.main.buddy_swap(Rikku)
+                # elif not extra_turns[0] and not Yuna.active():
+                #     battle.main.buddy_swap(Yuna)
+                #     Yuna.defend()
+                #     extra_turns[0] = True
+                #     extra_turns[3] = True
+                # elif not extra_turns[4] and not Rikku.active():
+                #     battle.main.buddy_swap(Rikku)
+                #     Rikku.defend()
+                #     extra_turns[4] = True
+                # elif not extra_turns[2] and not Kimahri.active():
+                #     battle.main.buddy_swap(Kimahri)
+                #     Kimahri.defend()
+                #     extra_turns[2] = True
+                # elif not extra_turns[1] and not Auron.active():
+                #     battle.main.buddy_swap(Auron)
+                #     Auron.defend()
+                #     extra_turns[1] = True
+                # elif not extra_turns[3] and not Lulu.active():
+                #     battle.main.buddy_swap(Lulu)
+                #     Lulu.defend()
                 else:
-                    Tidus.attack()
-            elif Wakka.is_turn():
-                if memory.main.get_overdrive_battle(character=4) == 100:
-                    Wakka.overdrive(reels="attack")
-                else:
-                    CurrentPlayer().attack()
-            elif not Tidus.active():
-                battle.main.buddy_swap(Tidus)
-            elif not Wakka.active():
-                battle.main.buddy_swap(Wakka)
-            elif not extra_turns[0] and not Yuna.active():
-                battle.main.buddy_swap(Yuna)
-                Yuna.defend()
-                extra_turns[0] = True
-                extra_turns[3] = True
-            elif not extra_turns[4] and not Rikku.active():
-                battle.main.buddy_swap(Rikku)
-                Rikku.defend()
-                extra_turns[4] = True
-            elif not extra_turns[2] and not Kimahri.active():
-                battle.main.buddy_swap(Kimahri)
-                Kimahri.defend()
-                extra_turns[2] = True
-            elif not extra_turns[1] and not Auron.active():
-                battle.main.buddy_swap(Auron)
-                Auron.defend()
-                extra_turns[1] = True
-            elif not extra_turns[3] and not Lulu.active():
-                battle.main.buddy_swap(Lulu)
-                Lulu.defend()
-            else:
-                CurrentPlayer().defend()
+                    CurrentPlayer().defend()
+        memory.main.wait_frames(9)
+        if memory.main.game_over():
+            reset.game_over_recover()
     battle.main.wrap_up()
+    write_big_text("Dark Ixion (2)")
     memory.main.click_to_control()
     # if od_ready:
     #     logger.info("Yuna has overdrive.")
@@ -1873,7 +2294,6 @@ def dark_ixion(baaj:int=1, godhand:int=1):
                         pathing.set_movement([horse_coords[0],horse_coords[1]])
             else:
                 FFXC.set_neutral()
-        split_timer()
         FFXC.set_neutral()
         if od_ready:
             success = yojimbo_battle(flee_available=True,arena=False, anima=1)
@@ -1926,7 +2346,6 @@ def dark_ifrit():
     while not memory.main.battle_active():
         pass
     battle.main.dark_aeon()
-    split_timer()
     memory.main.await_control()
     area.chocobos.desert_path(start=55,end=1)
 
@@ -1935,27 +2354,38 @@ def dark_ifrit():
 def dark_sisters(baaj:int=1, godhand:int=1):
     # air_ship_destination(8+baaj+godhand)
     # navigate_to_airship_destination("Djose")
-    memory.main.update_formation(Tidus, Wakka, Rikku)
+    logger.info("Ready to approach.")
     
-    success=False
-    while not success:
-        while not pathing.set_movement([-18,-670]):
-            pass
-        while memory.main.user_control():
-            FFXC.set_movement(0,-1)
-        FFXC.set_neutral()
-        while not memory.main.turn_ready():
-            pass
-        
-        success = yojimbo_battle(flee_available=True, arena=False, anima=1)
-        if not success:
+    while not pathing.set_movement([-18,-670]):
+        pass
+    logger.info("Near")
+    while memory.main.user_control():
+        FFXC.set_movement(0,-1)
+    logger.info("Engaged")
+    FFXC.set_neutral()
+    while not memory.main.turn_ready():
+        if memory.main.battle_results() == 1:
+            logger.info("Fail (1) - resetting")
             logger.debug("Starting reset process.")
             reset.reset_to_main_menu()
             logger.debug("Intro screen - load game")
             area.dream_zan.new_game(gamestate="reload_autosave")
             logger.debug("Selecting save number.")
             load_game.load_save_num(0)
-    split_timer()
+            return dark_sisters()
+        
+    success=False
+    while not success:
+        success = yojimbo_battle(flee_available=True, arena=False, anima=1)
+        if not success:
+            logger.info("Fail (2) - resetting")
+            logger.debug("Starting reset process.")
+            reset.reset_to_main_menu()
+            logger.debug("Intro screen - load game")
+            area.dream_zan.new_game(gamestate="reload_autosave")
+            logger.debug("Selecting save number.")
+            load_game.load_save_num(0)
+            return dark_sisters()  # Loops back to movement section
 
     while not pathing.set_movement([-91,-485]):
         pass
@@ -1967,6 +2397,28 @@ def dark_sisters(baaj:int=1, godhand:int=1):
     FFXC.set_neutral()
     memory.main.await_control()
     return_to_airship()
+
+def dark_yojimbo_armor():
+    menu.equip_best_armor(character=5)
+    menu.equip_best_armor(character=4)
+    menu.equip_best_armor(character=1)
+    '''
+    best_lulu = memory.equipment.find_best_armor(char_id=5, best_conditions=[0x8072,0x800A,0x8038,0x805B])
+    if not best_lulu.is_equipped():
+        equip_armor(character=5, ability=0x8038)
+    best_yuna = memory.equipment.find_best_armor(char_id=1, best_conditions=[0x8072,0x800A,0x8038,0x805B])
+    if not best_yuna.is_equipped():
+        equip_armor(character=1, ability=0x8038)
+
+    best_wakka = memory.equipment.find_best_armor(char_id=4, best_conditions=[0x8038,0x800A])
+    logger.info(f"Best armor found: {best_wakka.is_equipped()} | {best_wakka.abilities()}")
+    if not best_wakka.is_equipped():
+        equip_armor(character=4, ability=0x8038)
+        logger.info("Wakka armor now equipped")
+    else:
+        logger.info("Wakka armor already equipped")
+    logger.info("Best armor equipped for Dark Yojimbo fights.")
+    '''
 
 def dark_yojimbo():
     if memory.main.get_map() == 307:
@@ -2034,7 +2486,7 @@ def dark_yojimbo():
         navigate_to_equip_menu=True,
         full_menu_close=False
     )
-    memory.main.update_formation(Lulu, Wakka, Yuna, full_menu_close=False)
+    memory.main.update_formation(Lulu, Wakka, Yuna)
     navigate_to_airship_destination("Gagazet")
 
     # Fist, have to get to the cave.
@@ -2053,7 +2505,7 @@ def dark_yojimbo():
         pass
     FFXC.set_neutral()
     xbox.menu_b()
-        
+    
     # For the detour, we need the following:
     third_battle_complete = False
     detour = [
@@ -2068,6 +2520,8 @@ def dark_yojimbo():
     checkpoint = 49
     direction = 'exit'
     backup_aeon = 0
+    dark_yojimbo_armor()
+    armor = True
     while memory.main.get_map() != 266:
         if memory.main.user_control():
             if checkpoint == 48 and direction == 'save':
@@ -2086,10 +2540,8 @@ def dark_yojimbo():
                 if detour_cp == -1:  # Out of bounds
                     third_battle_complete = True
                     # direction = 'save'
-            elif pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+            elif pathing.set_movement(YojimboFarm.execute(checkpoint)):
                 if direction == 'exit':
-                    # if checkpoint == 48:
-                    #     save_sphere.touch_and_go()
                     checkpoint -= 1
                 else:
                     checkpoint += 1
@@ -2097,26 +2549,31 @@ def dark_yojimbo():
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                backup_aeon=battle.main.dark_aeon(backup_aeon=backup_aeon)
-                
-                if memory.main.game_over():
-                    reset.reset_to_main_menu()
-                    area.dream_zan.new_game(gamestate="reload_autosave")
-                    logger.debug("Selecting save number.")
-                    load_game.load_save_num(0)
-                    while not pathing.set_movement([-17,266]):
+                memory.main.wait_frames(2)
+                logger.warning(f"Encounter ID: {memory.main.get_encounter_id()}")
+                if memory.main.get_encounter_id() < 330:
+                    battle.main.flee_all()
+                else:
+                    backup_aeon=battle.main.dark_aeon(backup_aeon=backup_aeon)
+                    if memory.main.game_over():
+                        reset.reset_to_main_menu()
+                        area.dream_zan.new_game(gamestate="reload_autosave")
+                        logger.debug("Selecting save number.")
+                        load_game.load_save_num(0)
+                        while not pathing.set_movement([-17,266]):
+                            pass
+                        FFXC.set_neutral()
+                        xbox.menu_b()
+                        dark_yojimbo_armor()
+                        checkpoint = 49
+                        armor = False
+                    elif checkpoint == 38 and not third_battle_complete:
+                        detour_dir = "back"
+                        # direction = 'save'
+                    elif checkpoint < 47:
+                        # direction = 'save'
                         pass
-                    FFXC.set_neutral()
-                    xbox.menu_b()
-                    checkpoint = 49
-                elif checkpoint == 38 and not third_battle_complete:
-                    detour_dir = "back"
-                    # direction = 'save'
-                elif checkpoint < 47:
-                    # direction = 'save'
-                    pass
     
-    split_timer()
     logger.warning(f"Escaped the cave.")
     # while not pathing.set_movement([-330,-159]):
     #     pass
@@ -2153,7 +2610,7 @@ def dark_anima():
                 
                 while not memory.main.user_control():
                     if memory.main.battle_active():
-                        basic_quick_attacks(quick_return=True)
+                        basic_quick_attacks()
                     else:
                         logger.debug(f"{round(memory.main.gt_outer_ring(),2)} | {round(memory.main.gt_inner_ring(),2)}")
                         if (
@@ -2215,6 +2672,7 @@ def dark_anima():
             FFXC.set_neutral()
             if memory.main.battle_active():
                 basic_quick_attacks(quick_return=True)
+                battle.main.wrap_up()
             elif checkpoint == 1 and memory.main.diag_progress_flag() == 31:
                 xbox.tap_confirm()
     
@@ -2234,7 +2692,6 @@ def dark_anima():
             area.dream_zan.new_game(gamestate="reload_autosave")
             logger.debug("Selecting save number.")
             load_game.load_save_num(0)
-    split_timer()
     return_to_airship()
 
 def penance():
@@ -2253,7 +2710,7 @@ def penance():
     remove_airship_unlocked_location("Penance")
 
 def primer_cleanup_1(sisters_return:bool=False, baaj:int=1):
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -2265,6 +2722,11 @@ def primer_cleanup_1(sisters_return:bool=False, baaj:int=1):
         write_big_text("Pathing to Dark Sisters")
     else:
         write_big_text("Primer & Jecht Sphere clean-up")
+        
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+
     if memory.main.get_map() == 374:
         # air_ship_destination(5+baaj)
         navigate_to_airship_destination("Djose")
@@ -2560,13 +3022,15 @@ def primer_cleanup_1(sisters_return:bool=False, baaj:int=1):
         pass
     
     return_to_airship()
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
 
 
 def primer_cleanup_2():
     # air_ship_destination(13)  # Omega ruins
     navigate_to_airship_destination("Omega")
 
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -2698,8 +3162,8 @@ def nova(checkpoint:int=0):
         # air_ship_destination(13)  # Omega ruins
         navigate_to_airship_destination("Omega")
 
-        memory.main.check_nea_armor()
-        if not memory.main.equipped_armor_has_ability(
+        memory.equipment.check_nea_armor()
+        if not memory.equipment.equipped_armor_has_ability(
             char_num=game_vars.ne_armor(), ability_num=0x801D
         ):
             menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
@@ -2709,8 +3173,8 @@ def nova(checkpoint:int=0):
             game_vars.set_yojimbo_unlocked()
         memory.main.update_formation(Tidus, Wakka, Rikku)
     
-    armor_swap_tidus = memory.main.equipped_armor_has_ability(char_num=0)
-    armor_swap_wakka = memory.main.equipped_armor_has_ability(char_num=4)
+    armor_swap_tidus = memory.equipment.equipped_armor_has_ability(char_num=0)
+    armor_swap_wakka = memory.equipment.equipped_armor_has_ability(char_num=4)
     next_aeon = 4
     get_primer = game_vars.platinum()
 
@@ -2719,7 +3183,7 @@ def nova(checkpoint:int=0):
         if memory.main.user_control():
             if checkpoint >= 28 and armor_swap_tidus:
                 FFXC.set_neutral()
-                menu.equip_armor(character=0, ability=0x800A)
+                menu.equip_armor(character=0, ability=0x8056)
                 armor_swap_tidus = False
             if checkpoint >= 28 and armor_swap_wakka:
                 FFXC.set_neutral()
@@ -2743,7 +3207,7 @@ def nova(checkpoint:int=0):
             if memory.main.battle_active() and memory.main.turn_ready():
                 logger.warning(memory.main.get_encounter_id())
                 if memory.main.get_encounter_id() in [440,442,445]:
-                    battle.main.flee_all()
+                    battle.main.flee_all(wrap_up_battle=False)
                 else:
                     while memory.main.battle_active():
                         if memory.main.turn_ready():
@@ -2769,22 +3233,20 @@ def nova(checkpoint:int=0):
                                 battle.main.buddy_swap(Rikku)
                             else:
                                 CurrentPlayer().defend()
-                    if memory.main.game_over():
-                        last_map = memory.main.get_map()
-                        while last_map == memory.main.get_map():
-                            xbox.menu_b()
-                        return False
-                    battle.main.wrap_up()
-                    memory.main.update_formation(Tidus, Wakka, Rikku)
-                logger.warning(memory.main.get_encounter_id())
+                logger.info(f"Battle Complete: {memory.main.get_encounter_id()}")
                 if memory.main.game_over():
-                    last_map = memory.main.get_map()
-                    while last_map == memory.main.get_map():
-                        xbox.menu_b()
-                    return False
+                    reset.game_over_recover()
+                    if checkpoint > 27:
+                        checkpoint = 27
+                    else:
+                        checkpoint = 0
+                else:
+                    battle.main.wrap_up()
+                memory.main.update_formation(Tidus, Wakka, Rikku)
         
     # Now in battle with Omega.
     battle.main.lancet_omega()
+    reset.game_over_recover()
     return_to_airship()
     return True
 
@@ -2856,28 +3318,35 @@ def grid_check():
     remaining_array = [0] * 7
     for i in range(7):
         remaining_array[i] = count_still_locked(actor_id=i)
+
+    test_str = f"Menu: {memory.main.menu_open()} | "
+    test_str += f"Dialog: {memory.main.diag_skip_possible()} | "
+    test_str += f"Flag: {memory.main.diag_progress_flag()}"
+    logger.warning(test_str)
+    # memory.main.wait_frames(180)
         
-    lottery_array = [6,5,4,3,2,1,0]
+    lottery_array = range(0,7)
     actor_array = sphere_grid_lottery(lottery_array)
+    
     for x in actor_array:
         if remaining_array[x] != 0:
             levels = memory.sphere_grid.char_sphere_levels(x)
             if levels > 10:
                 ret_val = max_level_ups(
                     x, 
-                    include_empty=True, 
+                    include_empty=True,
                     locks=4,
                     clear_luck=True
                 )
                 update_completion_report()
                 logger.info(f"Level ups returned value: {ret_val}")
-                if ret_val == "dest_reached":
+                if ret_val == "dest_reached" or ret_val == "all_complete":
                     use_and_quit()
                     return grid_check()
-                elif ret_val == "low_spheres":
+                elif ret_val in ["low_spheres", "low_filler_spheres"]:
                     use_and_quit()
-                    return ret_val
-                elif ret_val == "low_filler_spheres":
+                    return "low_spheres"
+                elif ret_val == "out_of_teleports":
                     use_and_quit()
                     return ret_val
         
@@ -2893,13 +3362,11 @@ def grid_check():
 def grid_check_early(force=False):
     # logger.warning(memory.main.get_item_slot(86))
     # memory.main.wait_seconds(5)
-    slot = memory.main.get_item_slot(86)
-    if slot == 255:
-        logger.debug("No MP spheres, we haven't reached that point yet. (C)")
-        return
-    count = memory.main.get_item_count_slot(slot)
-    if count < 4:
-        logger.debug("No MP spheres, we haven't reached that point yet. (D)")
+    count = memory.main.get_item_count(90)
+    count2 = memory.main.get_item_count(86)
+    if count < 4 and count2 < 4:
+        logger.debug("No spheres, we haven't reached that point yet. (D)")
+        memory.main.wait_frames(2)
         return
 
     grid_instance = get_grid() # Get the grid instance
@@ -2915,11 +3382,13 @@ def grid_check_early(force=False):
     if force:
         actor_array = [6]
     elif game.state == "Nem_Farm" and game.step >= 6:
-        lottery_array = [0,6,4]
+        lottery_array = [0,6,4,2]
+        if game_vars.platinum():
+            lottery_array.append(1)
         actor_array = sphere_grid_lottery(lottery_array)
         base_locks = 3
     else:
-        lottery_array = [5,1,6,4]
+        lottery_array = [2,1,6,4,5]
         actor_array = sphere_grid_lottery(lottery_array)
         base_locks = 0
     
@@ -2990,19 +3459,20 @@ def grid_check_early(force=False):
                         destination=449
                     else:
                         perform=False
-                if x == 4:
-                    # Let's get Wakka moving towards strength and hp.
-                    if not grid_instance.get_node(742).unlocked_by_characters['Wakka']:
-                        destination=743
-                    elif not grid_instance.get_node(741).unlocked_by_characters['Wakka']:
-                        destination=205
-                    elif not grid_instance.get_node(580).unlocked_by_characters['Wakka']:
-                        destination=581
-                    elif not grid_instance.get_node(609).unlocked_by_characters['Wakka']:
-                        destination=608
-                    elif not grid_instance.get_node(705).unlocked_by_characters['Wakka']:
-                        if not (game.state == 'Nem_Farm' and game.step <= 12):
-                            destination=706
+                # if x == 4:
+                #     # Let's get Wakka moving towards strength and hp.
+                #     # Obsolete, we have routed out Wakka :D
+                #     if not grid_instance.get_node(742).unlocked_by_characters['Wakka']:
+                #         destination=743
+                #     elif not grid_instance.get_node(741).unlocked_by_characters['Wakka']:
+                #         destination=205
+                #     elif not grid_instance.get_node(580).unlocked_by_characters['Wakka']:
+                #         destination=581
+                #     elif not grid_instance.get_node(609).unlocked_by_characters['Wakka']:
+                #         destination=608
+                #     elif not grid_instance.get_node(705).unlocked_by_characters['Wakka']:
+                #         if not (game.state == 'Nem_Farm' and game.step <= 12):
+                #             destination=706
                 
                 # # In case we don't have a pre-planned path, path towards dead ends.
                 # if destination == None:
@@ -3015,7 +3485,8 @@ def grid_check_early(force=False):
                         x, 
                         include_empty=fill_empty, 
                         locks=locks, 
-                        dest_index=destination
+                        dest_index=destination,
+                        teleport=False
                     )
                     logger.info(f"Level ups returned value: {ret_val}")
                     if ret_val == "dest_reached":

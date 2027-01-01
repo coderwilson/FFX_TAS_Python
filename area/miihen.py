@@ -4,6 +4,7 @@ import battle.boss
 import battle.main
 import memory.main
 from memory.main import p2p_distance, calculate_encounter_count
+import memory.equipment
 import pathing
 import save_sphere
 import screen
@@ -13,6 +14,8 @@ from battle import avina_memory
 from paths import Miihen1, MiihenAgency, MiihenLowroad
 from players import Auron, Kimahri, Tidus, Wakka
 from json_ai_files.write_seed import write_big_text
+import reset
+from rng.flip import reverse_battle_rng
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -22,6 +25,7 @@ FFXC = xbox.controller_handle()
 
 def post_battle_logic(section: str = "highroad_heals", battle_num: int = 0):
     if memory.main.game_over():
+        reset.game_over_recover()
         return
     battle.main.wrap_up()
     heal_array = []
@@ -84,7 +88,7 @@ def arrival():
                     )
 
                     # Get spear
-                    if memory.main.hunter_spear():
+                    if memory.equipment.hunter_spear_check():
                         checkpoint = 11
                     elif hunter_distance < 200 or checkpoint in [6, 7, 8, 9, 10]:
                         pathing.set_movement(hunter_coords)
@@ -188,7 +192,7 @@ def arrival():
                     elif pathing.set_movement(Miihen1.execute(checkpoint)):
                         checkpoint += 1
                         logger.debug(f"Checkpoint {checkpoint}")
-            elif checkpoint == 11 and not memory.main.hunter_spear():
+            elif checkpoint == 11 and not memory.equipment.hunter_spear_check():
                 pathing.set_movement(
                     [
                         memory.main.miihen_guy_coords()[0],
@@ -221,6 +225,7 @@ def arrival():
                                 area="highroad_heals",
                                 battle_num=battle_count - 1,
                             )
+                            reset.game_over_recover()
                             return [False, 0, False, False]
                     FFXC.set_movement(0, 1)
                     while not memory.main.user_control():
@@ -243,6 +248,7 @@ def arrival():
                             area="highroad_heals",
                             battle_num=battle_count - 1,
                         )
+                        reset.game_over_recover()
                         return [False, 0, False, False]
                     logger.debug("Battle complete")
                     post_battle_logic(battle_num=battle_count)
@@ -260,6 +266,7 @@ def arrival():
                     area="highroad_heals",
                     battle_num=battle_count - 1,
                 )
+                reset.game_over_recover()
                 return [False, 0, False, False]
             else:
                 FFXC.set_movement(1, 1)
@@ -313,6 +320,7 @@ def arrival_2(self_destruct, battle_count):
                         area="highroad_heals",
                         battle_num=battle_count - 1,
                     )
+                    reset.game_over_recover()
                     return [False, 0, False, False]
                 logger.debug("Battle complete")
                 post_battle_logic()
@@ -324,6 +332,7 @@ def arrival_2(self_destruct, battle_count):
                     area="highroad_heals",
                     battle_num=battle_count - 1,
                 )
+                reset.game_over_recover()
                 return [False, 0, False, False]
             elif memory.main.menu_open():
                 xbox.tap_b()
@@ -362,26 +371,42 @@ def mid_point():
     while not memory.main.battle_active():
         if memory.main.user_control():
             #logger.debug(checkpoint)
-            if memory.main.get_map() == 58:
+            if memory.main.get_map() == 171:
+                coords = memory.main.get_coords()
+                if coords[0] < -18:
+                    pathing.set_movement([14,-34])
+                elif coords[1] > -55:
+                    pathing.set_movement([0,-59])
+                elif flip_highroad:
+                    reverse_battle_rng(realign=False)
+                    flip_highroad = False
+                else:
+                    pathing.set_movement([0,-90])
+
+            # elif memory.main.get_map() == 58:
+            else:
                 memory.main.update_formation(Tidus, Kimahri, Wakka)
                 FFXC.set_movement(0, 1)
                 memory.main.await_event()
                 FFXC.set_neutral()
-            elif checkpoint == 2 and not flip_highroad:
-                checkpoint = 4
-            elif checkpoint == 3 and flip_highroad:
-                reverse_battle_rng(realign=False)
-                FFXC.set_neutral()
-                flip_highroad = False
-                checkpoint = 4
-            elif checkpoint == 5:
-                FFXC.set_movement(0, -1)
-                memory.main.await_event()
-                FFXC.set_neutral()
-                checkpoint = 4
-            elif pathing.set_movement(MiihenAgency.execute(checkpoint)):
-                checkpoint += 1
-                logger.debug(f"Checkpoint {checkpoint}")
+            # elif checkpoint == 2:
+            #     # if flip_highroad:
+            #     #     memory.main.set_game_speed(0)
+            #     # else:
+            #     checkpoint = 4
+            # elif checkpoint == 3 and flip_highroad:
+            #     reverse_battle_rng(realign=False)
+            #     FFXC.set_neutral()
+            #     flip_highroad = False
+            #     checkpoint = 4
+            # elif checkpoint == 5:
+            #     FFXC.set_movement(0, -1)
+            #     memory.main.await_event()
+            #     FFXC.set_neutral()
+            #     checkpoint = 4
+            # elif pathing.set_movement(MiihenAgency.execute(checkpoint)):
+            #     checkpoint += 1
+            #     logger.debug(f"Checkpoint {checkpoint}")
         else:
             FFXC.set_neutral()
             if game_vars.story_mode():
@@ -506,33 +531,11 @@ def low_road(self_destruct, battle_count) -> bool:
             elif memory.main.diag_skip_possible() and not game_vars.story_mode():
                 if checkpoint < 6 or checkpoint > 12:
                     xbox.tap_b()
-    FFXC.set_neutral()
+
+    if game_vars.story_mode():
+        pathing.approach_coords([30,65],click_through=False,quick_return=True)
+        FFXC.set_neutral()
+        memory.main.await_control()
     travel_distance += p2p_distance(last_position,new_position)
     logger.debug(f"End of section. Distance travelled: {round(travel_distance,2)}")
     return True
-
-
-def reverse_battle_rng(realign=True):
-    FFXC.set_neutral()
-    memory.main.check_near_actors()
-    pathing.approach_actor_by_id(actor_id=20496)
-    FFXC.set_neutral()
-    memory.main.wait_frames(63)
-
-    # Start battle
-    xbox.tap_down()
-    xbox.tap_b()
-    xbox.tap_b()
-    xbox.click_to_battle()
-
-    # Escape and back out of menu
-    battle.main.flee_all()
-    while not memory.main.user_control():
-        xbox.tap_a()
-
-    if realign:
-        # Back to alginment with the path
-        while not pathing.set_movement([-69,156]):
-            pass
-
-    # Return back to the parent process.

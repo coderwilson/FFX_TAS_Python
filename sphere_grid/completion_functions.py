@@ -13,6 +13,7 @@ from menu_grid import (
     sel_sphere,
     coords_movement
 )
+from memory.unlocks import od_mode_unlocks
 from menu import open_grid
 import nemesis.arena_prep
 import nemesis.arena_select
@@ -26,6 +27,7 @@ from json_ai_files.write_seed import write_big_text, write_custom_message
 import xbox
 import menu
 import vars
+from memory.equipment import equipped_weapon_has_ability
 game_vars = vars.vars_handle()
 
 logger = logging.getLogger(__name__)
@@ -186,7 +188,8 @@ def check_for_activatable_nodes(actor_id, include_luck: bool = False):
 
 def nearest_interesting_node(
     actor_id, include_empty:bool=True, locks:int=0, 
-    target_node_id: int | None = None, clear_luck:bool=False
+    target_node_id: int | None = None, clear_luck:bool=False,
+    teleport:bool=True
 ):
     grid_instance = get_grid()
     dist_dict, nodes_dict = {}, {}
@@ -194,15 +197,18 @@ def nearest_interesting_node(
     char_name = memory.main.name_from_number(actor_id)
     char_levels = memory.sphere_grid.char_sphere_levels(actor_id)
     
+    target_path = []
     path_nodes = None
     final_target_id = target_node_id
 
-# 1. Determine Target/Path Priority
+    # 1. Determine Target/Path Priority
     if final_target_id is None:
         # LOOKAHEAD: Search for dead-end within depth of 4
-        target_path = grid_instance.find_path_to_nearest_dead_end(start_node, actor_id, MAX_DISTANCE=7, include_luck=clear_luck)
-        if not target_path and locks >= 4:
-            target_path = grid_instance.find_path_to_nearest_lv4_lock(start, actor_id, MAX_DISTANCE=7)
+        if locks >= 4:
+            target_path = grid_instance.find_path_to_nearest_lv4_lock(start_node, actor_id, MAX_DISTANCE=7)
+        if len(target_path) == 0:
+            target_path = grid_instance.find_path_to_nearest_dead_end(start_node, actor_id, MAX_DISTANCE=7, include_luck=clear_luck)
+            
         
         if target_path:
             final_target_id = target_path[-1]
@@ -210,7 +216,7 @@ def nearest_interesting_node(
     if final_target_id is not None and path_nodes is None:
         path_nodes = set(grid_instance.find_shortest_path(start_node, final_target_id) or [])
     
-    logger.info(f"{actor_id}, Locks: {locks}, Target: {final_target_id}, Luck: {clear_luck}, Enpty: {include_empty}")
+    logger.info(f"{actor_id}, Locks: {locks}, Target: {final_target_id}, Luck: {clear_luck}, Empty: {include_empty}")
 
     # --- 2. Find Nearest Nodes (Constrained by path_nodes) ---
     
@@ -248,6 +254,10 @@ def nearest_interesting_node(
         if best_dist is None or current_dist < best_dist:
             best_dist = current_dist
             best_key = key
+            continue
+
+        if current_dist > char_levels and not teleport:
+            continue
         
         # Complex tie-breakers (Reincorporated exactly as you had them)
         elif key == "double" and best_key == "single" and current_dist - dist_dict.get("single", 0) == 1:
@@ -267,86 +277,149 @@ def nearest_interesting_node(
     # Case A: A target path was set (explicit or dead-end)
     if final_target_id is not None:
         
-        # If no interesting nodes were found *along the path* OR the shortest path is too long
-        if best_key is None or (best_dist > char_levels and best_dist < 60):
-            logger.debug("Level limit reached.")
-            return None, None, None
-        
         # If the best node is found *along* the constrained path, we need to travel along it.
-        if best_dist is not None and best_dist <= char_levels:
-            
-            # The *best* node found (e.g., a "single" unlock) is our immediate goal.
-            path_target_id = nodes_dict[best_key]
-            
-            # Get the full shortest path to the intermediate best node.
-            full_path = grid_instance.find_shortest_path(start_node, path_target_id)
-            
-            if not full_path or len(full_path) == 0:
-                 logger.info(f"Cannot path to selected target {path_target_id}. Re-running without target.")
-                 return nearest_interesting_node(actor_id=actor_id, include_empty=include_empty, locks=locks, target_node_id = None, clear_luck=clear_luck)
+        path_target_id = nodes_dict[best_key]
+        # Get the full shortest path to the intermediate best node.
+        full_path = grid_instance.find_shortest_path(start_node, path_target_id)
+        if not full_path or len(full_path) == 0:
+            logger.info(f"Cannot path to selected target {path_target_id}. Re-running without target.")
+            return nearest_interesting_node(actor_id=actor_id, include_empty=include_empty, locks=locks, target_node_id = None, clear_luck=clear_luck, teleport=False)
 
-            # Determine the maximum distance we can travel: min(char_levels, distance to target)
-            travel_distance = min(char_levels, len(full_path) - 1)
+        # Determine the maximum distance we can travel: min(char_levels, distance to target)
+        travel_distance = min(char_levels, len(full_path) - 1)
             
-            # The final node to land on is at the maximum travel distance
-            final_node_id = full_path[travel_distance]
-            
-            logger.info(f"== Pathing along constrained path. Target: {path_target_id}. Max travel: {travel_distance} steps.")
-            logger.info(f"Targeting final node: {final_node_id} (Type: {best_key})")
-            return final_node_id, best_key, travel_distance
+        # The final node to land on is at the maximum travel distance
+        final_node_id = full_path[travel_distance]
+        
+        logger.info(f"== Pathing along constrained path. Target: {path_target_id}. Max travel: {travel_distance} steps.")
+        logger.info(f"Targeting final node: {final_node_id} (Type: {best_key})")
+        return final_node_id, best_key, travel_distance
+
 
     # Case B: No target path was set (General Search / Priority 3)
     
     # If no interesting node was found at all
     if best_key is None:
-        logger.debug(f"== No interesting nodes in range. Return (B)")
+        logger.debug(f"== No interesting nodes anywhere. Return (B)")
         return None, None, None
-
+    
     # If best node is too far, but we have enough Sphere Levels (char_levels) to travel part of the way
-    if isinstance(best_dist, int) and best_dist > char_levels:
-        
+    if best_dist > 16:
         # Find shortest path to the best overall node (regardless of distance)
         next_path = grid_instance.find_shortest_path(start_node, nodes_dict[best_key])
+            
+        # Check if there is a teleport option available.
+        if teleport:
+            tele_check, tele_node, tele_method = evaluate_teleport(
+                target_node_id=next_path[-1],
+                full_path=next_path,
+                actor_id=actor_id
+            )
+            logger.info(f"Response from tele check: {tele_check}, {tele_node}, {tele_method}")
+            if tele_check:
+                return tele_node, tele_method, 1
+            elif tele_method == "No_Spheres":
+                return None, "No_Teleports", 0
         
-        if next_path and char_levels >= 1:
-            # Travel as far as possible along that path (up to char_levels)
+        elif next_path and char_levels >= 1:
             final_node_index = min(char_levels, len(next_path) - 1)
             final_node = next_path[final_node_index]
             travel_dist = final_node_index
-            
+            # Otherwise, travel as far as possible along that path (up to char_levels)
             logger.info("== No interesting nodes in range. Traveling along path toward furthest goal.")
             logger.info(f"Targeting node {final_node} at distance {travel_dist}.")
             return final_node, "shortened_path", travel_dist
         
         # Fallback if char_levels is too low or no path exists
-        logger.debug(f"== No interesting nodes in range and cannot travel. Return (C)")
-        return None, None, None
+        else:
+            logger.debug(f"== No interesting nodes in range and cannot travel. Return (C)")
+            return None, None, None
 
     # Case C: Best node found is within char_levels range in the general search
-    if best_dist is not None and char_levels is not None and best_dist <= char_levels:
+    if char_levels is not None and best_dist <= char_levels:
         logger.info(f"== Best node identified: {nodes_dict[best_key]}")
         logger.info(f"== Type: {best_key} | Dist: {best_dist}")
         return nodes_dict[best_key], best_key, best_dist
     
-    # Final safety fallback
-    return None, None, None
+    # Final checks
+    logger.debug(f"== No interesting nodes in range and cannot travel. (X)")
+    if teleport:
+        return nearest_interesting_node(
+            actor_id=actor_id, include_empty=include_empty, locks=locks, 
+            target_node_id=target_node_id, clear_luck=clear_luck,
+            teleport=False
+        )
+    elif char_levels == 0:
+        # Can't move if we have no levels.
+        return None, None, None
+
+    # Finally, just move as far as we can towards any interesting node...
+    # If the best node is found *along* the constrained path, we need to travel along it.
+    path_target_id = nodes_dict[best_key]
+    # Get the full shortest path to the intermediate best node.
+    full_path = grid_instance.find_shortest_path(start_node, path_target_id)
+
+    # Determine the maximum distance we can travel: min(char_levels, distance to target)
+    travel_distance = min(char_levels, len(full_path) - 1)
+        
+    # The final node to land on is at the maximum travel distance
+    final_node_id = full_path[travel_distance]
+    
+    logger.info(f"Moving as far as we can towards: {final_node_id} (Type: {best_key})")
+    return final_node_id, best_key, travel_distance
+    
+
+def evaluate_teleport(target_node_id, full_path, actor_id):
+    grid_instance = get_grid() # Get the grid instance
+    # total_locked = sum(count_still_locked(actor_id=i) for i in range(7))
+    actor_name = memory.main.name_from_number(actor_id)
+    
+    distance_to_target = len(full_path) - 1
+    logger.debug(f"Teleport check - Distance: {distance_to_target}")
+    
+    # Check for Teleport Sphere or Return Sphere
+    logger.info(f"Tele: {memory.main.get_item_count(98)} | Return: {memory.main.get_item_count(96)}")
+    has_teleport = bool(memory.main.get_item_count(98) >= 1)
+    has_return = bool(memory.main.get_item_count(96) >= 1)
+
+    if not (has_teleport or has_return):
+        return False, None, "No_Spheres"
+
+    for node_id in reversed(full_path):
+        unlocked_by = grid_instance.get_node_unlocked_by(node_id)
+        logger.info(f"Testing Node {node_id} - {unlocked_by}")
+        
+        # Check specific unlock conditions
+        actor_unlocked = unlocked_by.get(actor_name, False)
+        other_unlocked = any(name != actor_name and unlocked for name, unlocked in unlocked_by.items())
+
+        # Return sphere requires activation by the CURRENT actor
+        if has_return and actor_unlocked:
+            logger.debug("Returning return_sphere")
+            return True, node_id, "return_sphere"
+    
+        # Teleport sphere requires activation by any OTHER actor (excluding current actor)
+        if has_teleport and other_unlocked:
+            logger.debug("Returning teleport_sphere")
+            return True, node_id, "teleport_sphere"
+        
+    return False, None, None
 
 def max_level_ups(
     actor_id, 
     include_empty:bool=True, 
     locks:int=0, 
     dest_index=None,
-    clear_luck:bool=False
+    clear_luck:bool=False,
+    teleport:bool=True
 ) -> str:
-    slot = memory.main.get_item_slot(86)
+    grid_instance = get_grid() # Get the grid instance
     # These will avoid opening the grid while on low spheres.
-    if slot == 255:
-        logger.debug("No MP spheres, we haven't reached that point yet. (A)")
-        return "low_spheres"
-    count = memory.main.get_item_count_slot(slot)
-    if count < 3:
-        logger.debug("No MP spheres, we haven't reached that point yet. (B)")
-        return "low_spheres"
+    count = memory.main.get_item_count(90)
+    remaining_fillers = grid_instance.count_remaining_fillers()
+    if count < min(3, remaining_fillers):
+        logger.debug(f"No Mdef spheres, we haven't reached that point yet. ({count})")
+        return "low_filler_spheres"
     if memory.main.get_item_count_slot(memory.main.get_item_slot(70)) < 4:
         logger.warning(f"Out of power spheres!")
         char_levels = 0
@@ -360,7 +433,6 @@ def max_level_ups(
         char_levels = 0
         return "low_spheres"
 
-    grid_instance = get_grid() # Get the grid instance
     grid_big_text_update()
     start = grid_instance.character_at_node(actor_id)
     char_levels = memory.sphere_grid.char_sphere_levels(actor_id)
@@ -368,20 +440,21 @@ def max_level_ups(
     logger.debug(f"Include empty nodes:  {include_empty}")
     if not memory.main.s_grid_active() or actor_id != memory.main.s_grid_char():
         open_grid(actor_id)
+        grid_instance.refresh_live_states()
     err_type = None
     if check_for_activatable_nodes(actor_id):
         use_first()
         target = grid_instance.character_at_node(actor_id)
         tar_type = "current_node"
     else:
-        target, tar_type, _ = nearest_interesting_node(
+        target, tar_type, dist = nearest_interesting_node(
             actor_id=actor_id, 
             include_empty=include_empty, 
             locks=locks,
             target_node_id=dest_index,
             clear_luck=clear_luck
         )
-        logger.debug(f"{target} | {grid_instance.get_node(target)}")
+        logger.debug(f"{target} | {tar_type} | {grid_instance.get_node(target)}")
         if tar_type == "shortened_path":
             move_first()
             dest = list(grid_instance.get_node(target).position)
@@ -391,18 +464,52 @@ def max_level_ups(
             memory.main.close_menu()
             grid_big_text_update(clear=True)
             return tar_type
-        move_first()
-        dest = list(grid_instance.get_node(target).position)
-        logger.info(f"Moving to position: {dest}")
-        coords_movement(dest)
-        move_and_use()
+        elif tar_type == "No_Teleports":
+            move_and_quit()
+            memory.main.close_menu()
+            grid_big_text_update(clear=True)
+            tar_type = "out_of_teleports"
+            return tar_type
+        elif target is None:
+            move_and_quit()
+            memory.main.close_menu()
+            grid_big_text_update(clear=True)
+            tar_type = "No_target_selected"
+            return tar_type
+        elif tar_type == "master_sphere":
+            pass
+        elif tar_type == "warp_sphere":
+            perform_warp(sphere_type="warp", dest_node=target)
+        elif tar_type == "teleport_sphere":
+            perform_warp(sphere_type="tele", dest_node=target)
+        elif tar_type == "return_sphere":
+            perform_warp(sphere_type="ret", dest_node=target)
+        else:
+            move_first()
+            try:
+                dest = list(grid_instance.get_node(target).position)
+                logger.info(f"Moving to position: {dest}")
+                coords_movement(dest)
+                move_and_use()
+            except Exception as e:
+                logger.warning(f"Error occurred: {e}")
+                logger.warning(f"Target node: {target}")
+                logger.error("Program terminating")
+                quit()
+                exit()
 
     while char_levels is not None and char_levels >= 1:
-        update_completion_report()
-        # if count_still_locked(actor_id=actor_id) == 1:
-        #     # Figure this out later, this would be very helpful.
-        #     sel_sphere(unlock_array[i], "master")
-        if memory.main.get_item_count_slot(memory.main.get_item_slot(70)) < 4:
+        grid_instance.check_all_node_types()
+        remaining_fillers = grid_instance.count_remaining_fillers()
+        if tar_type == "master_sphere":
+            char_levels = memory.sphere_grid.char_sphere_levels(actor_id)
+            while char_levels != 0:
+                use_first()
+                sel_sphere("master")
+                update_completion_report()
+                char_levels = count_still_locked(actor_id=actor_id)
+            return "all_complete"
+        elif memory.main.get_item_count_slot(memory.main.get_item_slot(70)) < 4:
             logger.warning(f"Out of power spheres!")
             char_levels = 0
             err_type = "low_spheres"
@@ -414,8 +521,8 @@ def max_level_ups(
             logger.warning(f"Out of speed spheres!")
             char_levels = 0
             err_type = "low_spheres"
-        elif memory.main.get_item_count_slot(memory.main.get_item_slot(86)) < 4:
-            logger.warning(f"Out of MP spheres!")
+        elif memory.main.get_item_count(90) < min(2, remaining_fillers):
+            logger.warning(f"Out of Mdef spheres! (remaining {remaining_fillers})")
             char_levels = 0
             err_type = "low_filler_spheres"
         elif not perform_level_up(
@@ -435,7 +542,8 @@ def max_level_ups(
                     include_empty=include_empty, 
                     locks=locks,
                     target_node_id=dest_index,
-                    clear_luck=clear_luck
+                    clear_luck=clear_luck,
+                    teleport=teleport
                 )
                 if tar_type == "shortened_path":
                     use_and_move()
@@ -446,20 +554,37 @@ def max_level_ups(
                     grid_big_text_update(clear=True)
                     update_completion_report()
                     return tar_type
-                logger.debug(f"{target} | {grid_instance.get_node(target)}")
-                if char_levels is None or target is None:
-                    char_levels = 0
-                elif char_levels >= 1:
-                    use_and_move()
-                    
-                    dest = list(grid_instance.get_node(target).position)
-                    logger.info(f"Moving to position: {dest}")
-                    coords_movement(dest)
-                    move_and_use()
+                elif tar_type == "No_Teleports":
+                    move_and_quit()
+                    memory.main.close_menu()
+                    grid_big_text_update(clear=True)
+                    tar_type = "out_of_teleports"
+                    return tar_type
+                elif tar_type == "master_sphere":
+                    pass
+                elif tar_type == "warp_sphere":
+                    perform_warp(sphere_type="warp", dest_node=target)
+                elif tar_type == "teleport_sphere":
+                    perform_warp(sphere_type="tele", dest_node=target)
+                elif tar_type == "return_sphere":
+                    perform_warp(sphere_type="ret", dest_node=target)
+                else:
+                    logger.debug(f"{target} | {grid_instance.get_node(target)}")
+                    if char_levels is None or target is None:
+                        char_levels = 0
+                    elif char_levels >= 1:
+                        use_and_move()
+                        
+                        dest = list(grid_instance.get_node(target).position)
+                        logger.info(f"Moving to position: {dest}")
+                        coords_movement(dest)
+                        move_and_use()
             except Exception as e:
                 logger.error(f"max_level_ups error: {e}")
                 break
+        update_completion_report()
     
+    update_completion_report()
     logger.info("Wrapping up sphere grid for this character.")
     use_and_wait()
     if err_type is not None:
@@ -474,6 +599,15 @@ def max_level_ups(
     logger.warning("Unknown return state!")
     return "other"
 
+def perform_warp(sphere_type, dest_node):
+    logger.debug(f"perform_warp start: {sphere_type}, {dest_node}")
+    use_first()
+    grid_instance = get_grid() # Get the grid instance
+    dest_coords = list(grid_instance.get_node(dest_node).position)
+    logger.debug(f"Warp Dest coordinates: {dest_coords}")
+    sel_sphere(sphere_type, coords=dest_coords)
+    use_and_use_again()
+    logger.debug(f"perform_warp end: {sphere_type}, {dest_node}")
     
 def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:bool=False):
     grid_big_text_update()
@@ -491,6 +625,10 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
 
     if current_node:
         logger.info(f"Unlocking for {char_name} ({clear_luck})")
+        try:
+            logger.info(f"Active node ({current_node.id()}) currently {current_node.current_node_type()}")
+        except:
+            pass
         use_sphere_type = current_node.get_unlock_sphere_id()
         logger.debug(f"Current node sphere type: {use_sphere_type}")
         logger.manip(f"Counts: {str_count}, {hp_count}, {mp_count}, {mdef_count}")
@@ -503,13 +641,6 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                     current_node.change_node_type(0x05)
                     current_node.set_unlocked_status(character_id=char_name, status=True)
                     str_count -= 1
-                elif mdef_count >= 1:
-                    logger.warning(f"Filling with MDEF (1)")
-                    unlock_array.append(90)
-                    unlock_array.append(71)
-                    current_node.change_node_type(0x11)
-                    current_node.set_unlocked_status(character_id=char_name, status=True)
-                    mdef_count -= 1
                 elif hp_count >= 1:
                     logger.warning(f"Filling with HP (1)")
                     unlock_array.append(85)
@@ -524,6 +655,13 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                     current_node.change_node_type(0x24)
                     current_node.set_unlocked_status(character_id=char_name, status=True)
                     mp_count -= 1
+                elif mdef_count >= 1:
+                    logger.warning(f"Filling with MDEF (1)")
+                    unlock_array.append(90)
+                    unlock_array.append(71)
+                    current_node.change_node_type(0x11)
+                    current_node.set_unlocked_status(character_id=char_name, status=True)
+                    mdef_count -= 1
             else:
                 # logger.debug("Skipping blank nodes.")
                 pass
@@ -536,13 +674,6 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                 current_node.change_node_type(0x05)
                 current_node.set_unlocked_status(character_id=char_name, status=True)
                 str_count -= 1
-            elif mdef_count >= 1:
-                logger.warning(f"Filling with MDEF (1A)")
-                unlock_array.append(90)
-                unlock_array.append(71)
-                current_node.change_node_type(0x11)
-                current_node.set_unlocked_status(character_id=char_name, status=True)
-                mdef_count -= 1
             elif hp_count >= 1:
                 logger.warning(f"Filling with HP (1A)")
                 unlock_array.append(85)
@@ -557,6 +688,13 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                 current_node.change_node_type(0x24)
                 current_node.set_unlocked_status(character_id=char_name, status=True)
                 mp_count -= 1
+            elif mdef_count >= 1:
+                logger.warning(f"Filling with MDEF (1A)")
+                unlock_array.append(90)
+                unlock_array.append(71)
+                current_node.change_node_type(0x11)
+                current_node.set_unlocked_status(character_id=char_name, status=True)
+                mdef_count -= 1
 
         elif not current_node.unlocked_by_characters.get(char_name, False):
             if memory.main.get_item_slot(current_node.get_unlock_sphere_id()) != 255:
@@ -567,6 +705,10 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
     
         for neighbor_id in current_node.adjacent_node_ids:
             neighbor_node = grid_instance.get_node(neighbor_id)
+            try:
+                logger.info(f"Adjacent node ({neighbor_node.id()}) currently {neighbor_node.current_node_type()} ({neighbor_node.current_content_id()})")
+            except:
+                pass
             use_sphere_type = neighbor_node.get_unlock_sphere_id()
             if use_sphere_type == None:
                 if include_empty:
@@ -577,15 +719,8 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                         neighbor_node.change_node_type(0x05)
                         neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                         str_count -= 1
-                    elif mdef_count >= 1:
-                        logger.warning(f"Filling with MDEF (2)")
-                        unlock_array.append(90)
-                        unlock_array.append(71)
-                        current_node.change_node_type(0x11)
-                        current_node.set_unlocked_status(character_id=char_name, status=True)
-                        mdef_count -= 1
                     elif hp_count >= 1:
-                        logger.warning(f"Filling with HP (300)")
+                        logger.warning(f"Filling with HP (2)")
                         unlock_array.append(85)
                         unlock_array.append(70)
                         neighbor_node.change_node_type(0x23)
@@ -598,6 +733,13 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                         neighbor_node.change_node_type(0x24)
                         neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                         mp_count -= 1
+                    elif mdef_count >= 1:
+                        logger.warning(f"Filling with MDEF (2)")
+                        unlock_array.append(90)
+                        unlock_array.append(71)
+                        current_node.change_node_type(0x11)
+                        current_node.set_unlocked_status(character_id=char_name, status=True)
+                        mdef_count -= 1
                 else:
                     # logger.debug("Skipping blank nodes.")
                     pass
@@ -622,15 +764,8 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                                 neighbor_node.change_node_type(0x05)
                                 neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                                 str_count -= 1
-                            elif mdef_count >= 1:
-                                logger.warning(f"Filling with MDEF (3)")
-                                unlock_array.append(90)
-                                unlock_array.append(71)
-                                current_node.change_node_type(0x11)
-                                current_node.set_unlocked_status(character_id=char_name, status=True)
-                                mdef_count -= 1
                             elif hp_count >= 1:
-                                logger.warning(f"Filling with HP (300)")
+                                logger.warning(f"Filling with HP (3)")
                                 unlock_array.append(85)
                                 unlock_array.append(70)
                                 neighbor_node.change_node_type(0x23)
@@ -643,6 +778,13 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                                 neighbor_node.change_node_type(0x24)
                                 neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                                 mp_count -= 1
+                            elif mdef_count >= 1:
+                                logger.warning(f"Filling with MDEF (3)")
+                                unlock_array.append(90)
+                                unlock_array.append(71)
+                                current_node.change_node_type(0x11)
+                                current_node.set_unlocked_status(character_id=char_name, status=True)
+                                mdef_count -= 1
                     elif use_sphere_type in [81,82,83] and use_sphere_type-80 <= locks:
                         logger.debug(f"Adding unlock sphere to queue: {use_sphere_type}")
                         unlock_array.append(use_sphere_type)
@@ -655,13 +797,6 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                                 neighbor_node.change_node_type(0x05)
                                 neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                                 str_count -= 1
-                            elif mdef_count >= 1:
-                                logger.warning(f"Filling with MDEF (5)")
-                                unlock_array.append(90)
-                                unlock_array.append(71)
-                                current_node.change_node_type(0x11)
-                                current_node.set_unlocked_status(character_id=char_name, status=True)
-                                mdef_count -= 1
                             elif mp_count >= 1:
                                 logger.warning(f"Filling with MP (5)")
                                 unlock_array.append(86)
@@ -669,6 +804,13 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                                 neighbor_node.change_node_type(0x24)
                                 neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                                 mp_count -= 1
+                            elif mdef_count >= 1:
+                                logger.warning(f"Filling with MDEF (5)")
+                                unlock_array.append(90)
+                                unlock_array.append(71)
+                                current_node.change_node_type(0x11)
+                                current_node.set_unlocked_status(character_id=char_name, status=True)
+                                mdef_count -= 1
                     else:
                         unlock_array.append(use_sphere_type)
                         if use_sphere_type in [70,71,72,73,74]:
@@ -684,13 +826,6 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                                     neighbor_node.change_node_type(0x05)
                                     neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                                     str_count -= 1
-                                elif mdef_count >= 1:
-                                    logger.warning(f"Filling with MDEF (4)")
-                                    unlock_array.append(90)
-                                    unlock_array.append(71)
-                                    current_node.change_node_type(0x11)
-                                    current_node.set_unlocked_status(character_id=char_name, status=True)
-                                    mdef_count -= 1
                                 elif mp_count >= 1:
                                     logger.warning(f"Filling with MP (4)")
                                     unlock_array.append(86)
@@ -698,6 +833,13 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
                                     neighbor_node.change_node_type(0x24)
                                     neighbor_node.set_unlocked_status(character_id=char_name, status=True)
                                     mp_count -= 1
+                                elif mdef_count >= 1:
+                                    logger.warning(f"Filling with MDEF (4)")
+                                    unlock_array.append(90)
+                                    unlock_array.append(71)
+                                    current_node.change_node_type(0x11)
+                                    current_node.set_unlocked_status(character_id=char_name, status=True)
+                                    mdef_count -= 1
     
     logger.debug(f"Using the following spheres: {unlock_array}")
     if len(unlock_array) == 0:
@@ -706,6 +848,19 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
         # memory.main.close_menu()
         logger.info(f"Nothing to unlock. Returning.")
         return False
+
+    # Sort spheres by tier:
+    # 1. Clear spheres (95)
+    # 2. Key spheres (81-84)
+    # 3. Attribute nodes (85-94)
+    # 4. Any other nodes
+    unlock_array = sorted(
+        unlock_array,
+        key=lambda x: (
+            1 if x == 95 else (2 if 81 <= x <= 84 else (3 if 85 <= x <= 94 else 4))
+        ),
+    )
+
     for i in range(len(unlock_array)):
         if not sel_sphere(unlock_array[i], "none"):
             # This occurs if there was an issue unlocking a node.
@@ -723,9 +878,11 @@ def perform_level_up(tar_node, include_empty:bool=True, locks:int=0, clear_luck:
 
 
 def restock_mp():
-    menu.equip_weapon(character=0, ability=32772,full_menu_close=True)  # Evade & Counter (Caldabolg)
-    nemesis.arena_battles.vidatu_farm()
-    menu.equip_weapon(character=0, ability=0x8011,full_menu_close=True)
+    if not equipped_weapon_has_ability(char_num=0, ability_num=32772):
+        menu.equip_celestial(character=0)
+    nemesis.arena_battles.mdef_farm()
+    menu.equip_best_weapon(0)
+    # menu.equip_weapon(character=0, ability=0x8011,full_menu_close=True)
 
 def restock_spheres(sphere_type:int=70):
 
@@ -786,15 +943,21 @@ def grid_big_text_update(clear:bool=False):
     sphere_count = memory.main.get_item_count(71)
     out_text += f"Mana: {sphere_count}\n"
     sphere_count = memory.main.get_item_count(72)
-    out_text += f"Speed: {sphere_count}\n\n"
+    out_text += f"Speed: {sphere_count}\n"
+    sphere_count = memory.main.get_item_count(73)
+    out_text += f"Ability: {sphere_count}\n\n\n"
     sphere_count = memory.main.get_item_count(87)
-    out_text += f"Strength: {sphere_count}\n"
+    if sphere_count != 0:
+        out_text += f"Strength: {sphere_count}\n"
     sphere_count = memory.main.get_item_count(85)
-    out_text += f"HP: {sphere_count}\n"
+    if sphere_count != 0:
+        out_text += f"HP: {sphere_count}\n"
     sphere_count = memory.main.get_item_count(86)
-    out_text += f"MP: {sphere_count}\n"
+    if sphere_count != 0:
+        out_text += f"MP: {sphere_count}\n"
     sphere_count = memory.main.get_item_count(90)
-    out_text += f"Mdef: {sphere_count}"
+    if sphere_count != 0:
+        out_text += f"Mdef: {sphere_count}"
 
     write_big_text(out_text)
     return

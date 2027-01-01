@@ -18,6 +18,7 @@ from area.dream_zan import new_game, split_timer
 from load_game import load_save_num
 from battle.main import guards_report_items
 from json_ai_files.write_seed import write_big_text
+from rng.flip import reverse_battle_rng
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -80,25 +81,6 @@ def check_spheres():
     return need_speed, need_power
 
 
-def reverse_battle_rng():
-    FFXC.set_neutral()
-    memory.main.check_near_actors()
-    pathing.approach_actor_by_id(actor_id=20496)
-    FFXC.set_neutral()
-    memory.main.wait_frames(63)
-
-    # Start battle
-    xbox.tap_down()
-    xbox.tap_b()
-    xbox.tap_b()
-    xbox.click_to_battle()
-
-    # Escape and back out of menu
-    battle.main.flee_all(wrap_up_battle=False)
-    while not memory.main.user_control():
-        xbox.tap_a()
-
-
 def desert():
     logger.info("Desert")
 
@@ -139,6 +121,7 @@ def desert():
 
     menu.equip_sonic_steel()
     memory.main.close_menu()
+    memory.main.preferred_game_speed()
     
     #rng_track.print_manip_info()
     #logger.manip(f"Drop counts to Evrae: {rng_track.desert_to_evrae_equip_drop_count()}")
@@ -269,6 +252,7 @@ def desert():
             ):
                 checkpoint = 70
             elif checkpoint == 72:
+                memory.main.set_game_speed(0)
                 FFXC.set_neutral()
                 memory.main.wait_frames(6)
                 FFXC.set_movement(-1, 0)
@@ -293,6 +277,7 @@ def desert():
                     memory.main.click_to_control_3()
                     checkpoint += 1
             elif checkpoint == 76:
+                memory.main.preferred_game_speed()
                 checkpoint = 48
 
             # Other events
@@ -342,6 +327,7 @@ def desert():
                     FFXC.set_neutral()
                     checkpoint += 1
             elif checkpoint == 61:
+                memory.main.set_game_speed(0)
                 if not timer_start:
                     start_time = time.time()
                     logger.debug("Sandragora Skip timer start")
@@ -369,7 +355,7 @@ def desert():
                     checkpoint -= 2
                 #elif need_speed:  # Cannot move on if we're short on speed spheres
                 #    checkpoint -= 2
-                elif 1 in memory.main.ambushes() and Kimahri.overdrive_percent() < 100:
+                elif 1 in memory.main.ambushes():
                     # Avoids game-over state on the second battle, new with Terra skip
                     checkpoint -= 2
                 elif Rikku.overdrive_percent() < 100:
@@ -466,6 +452,7 @@ def desert():
             elif checkpoint == 53:
                 xbox.tap_confirm()
 
+    memory.main.preferred_game_speed()
     return True
 
 def primer_and_save():
@@ -577,17 +564,24 @@ def find_summoners():
 
             elif checkpoint == 31 and not game_vars.csr():
                 #memory.main.click_to_event_temple(6)
-                FFXC.set_movement(-1,0)
-                memory.main.await_event()
-                FFXC.set_neutral()
+                # FFXC.set_movement(-1,0)
+                # memory.main.await_event()
+                # FFXC.set_neutral()
+                pathing.approach_actor_by_id(20482)
+                memory.main.click_to_control_3()
                 checkpoint += 1
             elif checkpoint == 39:
-                memory.main.click_to_event_temple(2)
+                pathing.approach_actor_by_id(20482)
+                memory.main.click_to_control_3()
+                # memory.main.click_to_event_temple(2)
                 checkpoint += 1
             elif checkpoint == 42:
-                FFXC.set_movement(0,1)
-                memory.main.await_event()
-                checkpoint += 1
+                # Entering summoner sanctum
+                if memory.main.get_map() == 280:
+                    # FFXC.set_movement(0,1)
+                    pathing.approach_coords([-424,205])
+                else:
+                    checkpoint += 1
             elif checkpoint == 45:
                 # Leaving summoner sanctum room
                 memory.main.click_to_event_temple(1)

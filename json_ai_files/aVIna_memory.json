@@ -312,5 +312,20 @@
         "highroad_heals": {
             "9": "True"
         }
+    },
+    "9": {
+        "moonflow_heals": {
+            "36": "True"
+        }
+    },
+    "190": {
+        "moonflow_heals": {
+            "71": "True"
+        }
+    },
+    "127": {
+        "mrr_heals": {
+            "2": "True"
+        }
     }
 }

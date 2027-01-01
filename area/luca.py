@@ -4,6 +4,7 @@ import battle.boss
 import battle.main
 import logs
 import memory.main
+import memory.equipment
 import menu
 import pathing
 import save_sphere
@@ -65,8 +66,8 @@ def recover_low_gil():
         xbox.tap_down()
         xbox.tap_down()
         xbox.tap_down()
-        logger.debug("Selling unneeded weapons.")
-        menu.sell_all(tstrike=False)
+        logger.debug("Selling unneeded weapons. (Luca)")
+        menu.sell_all(protect_tstrike=True)
         memory.main.wait_frames(9)
         xbox.menu_a()  #Aligns with the last command before diverting.
         memory.main.wait_frames(9)
@@ -137,6 +138,8 @@ def arrival():
         xbox.skip_stored_scene(2)
     logger.info("Starting Luca section")
     memory.main.click_to_control()
+    
+    memory.main.preferred_game_speed()
 
     early_haste = 0
     oaka_buy = False
@@ -248,9 +251,9 @@ def arrival():
                 xbox.menu_right()
                 xbox.menu_b()
                 memory.main.wait_frames(9)
-                xbox.tap_down()
-                logger.debug("Selling unneeded weapons.")
-                menu.sell_all(tstrike=False, gil_need=3050)
+                # xbox.tap_down()
+                logger.debug("Selling unneeded weapons. (Luca)")
+                menu.sell_all(protect_tstrike=True, gil_need=3050)
                 memory.main.wait_frames(9)
                 xbox.menu_a()
                 if memory.main.get_gil_value() < 3050:
@@ -341,7 +344,7 @@ def arrival():
     game_vars.early_haste_set(early_haste)
 
     logger.debug("Checking for thunderstrike weapons for Tidus or Wakka")
-    thunder_strike = memory.main.check_thunder_strike()
+    thunder_strike = memory.equipment.check_thunder_strike()
     if thunder_strike == 0:
         logger.debug("Neither character got a thunderstrike weapon.")
     elif thunder_strike == 1:
@@ -404,16 +407,13 @@ def after_blitz():
                     menu.late_haste()
                     memory.main.close_menu()
                 logger.debug("First chest")
-                while memory.main.user_control():
-                    pathing.set_movement([-635, -410])
-                    xbox.menu_b()
-                FFXC.set_neutral()
+                pathing.approach_actor_by_id(20482)
                 memory.main.click_to_control_3()
                 checkpoint += 1
             elif checkpoint == 10:  # Second chest
                 logger.debug("Second chest")
                 while memory.main.user_control():
-                    pathing.set_movement([-620, -424])
+                    pathing.set_movement([-635, -424])  # -620
                     xbox.menu_b()
                 FFXC.set_neutral()
                 memory.main.click_to_control_3()

@@ -5,6 +5,7 @@ import os
 
 import logs
 import memory.main
+import memory.equipment
 import vars
 from tracker.ffx_rng_tracker.data.monsters import MONSTERS
 from json_ai_files.write_seed import write_big_text
@@ -160,10 +161,13 @@ def singles_battles(
             del advances[0]
             extra_advances -= 1
     battles = []
-    for i in range(battle_count):
-        next_value = formations[(advances[i + 1] & 0x7FFFFFFF) % len(formations)]
-        battles.append(next_value)
-    # logger.debug(f"Battles: {battles}")
+    try:
+        for i in range(battle_count):
+            next_value = formations[(advances[i + 1] & 0x7FFFFFFF) % len(formations)]
+            battles.append(next_value)
+        # logger.debug(f"Battles: {battles}")
+    except:
+        pass
     return battles
 
 
@@ -342,7 +346,7 @@ def item_to_be_dropped(
         logger.debug(f"OWNER CHECK   (aeon): {user_1}")
         logger.debug(f"OWNER CHECK (killer): {user_2}")
 
-    final_item = memory.main.Equipment(equip_num=0)
+    final_item = memory.equipment.Equipment(equip_num=0)
     final_item.create_custom(
         e_type=equip_type,
         e_owner_1=user_1,
@@ -418,7 +422,7 @@ def ability_to_be_dropped(
 
 def report_dropped_item(
     enemy: str,
-    drop=memory.main.Equipment,
+    drop=memory.equipment.Equipment,
     pref_type: int = 99,
     pref_ability: int = 255,
     need_adv: int = 0,

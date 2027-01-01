@@ -10,13 +10,13 @@ import manip_planning.baaj_to_tros
 import pathing
 import rng_track
 import save_sphere
-import tts
 import vars
 import xbox
 import time
 from paths import AllStartsHere, TidusHomeMovement
 from players import Auron, CurrentPlayer, Tidus
 from json_ai_files.write_seed import write_seed_num, write_seed_err, write_big_text
+from reset import new_game
 
 game_vars = vars.vars_handle()
 
@@ -30,61 +30,6 @@ def split_timer():
     pyautogui.keyDown("num1")
     time.sleep(0.3)
     pyautogui.keyUp("num1")
-
-
-def new_game(gamestate):
-    logger.info("Starting the game")
-    logger.debug(f"Gamestate: {gamestate}")
-
-    last_message = 0
-    # New version
-    if gamestate == "none":  # New Game
-        while memory.main.get_map() != 0:
-            if memory.main.get_map() != 23:
-                if last_message != 1:
-                    last_message = 1
-                    logger.info("Attempting to get to New Game screen")
-                FFXC.set_value("btn_start", 1)
-                memory.main.wait_frames(1)
-                FFXC.set_value("btn_start", 0)
-                memory.main.wait_frames(1)
-            elif memory.main.save_menu_open():
-                if last_message != 2:
-                    last_message = 2
-                    logger.info("Load Game menu is open. Backing out.")
-                xbox.tap_a()
-            elif memory.main.save_menu_cursor() == 1:
-                if last_message != 3:
-                    last_message = 3
-                    logger.info("New Game is not selected. Switching.")
-                xbox.menu_up()
-            else:
-                if last_message != 4:
-                    last_message = 4
-                    logger.info("New Game is selected. Starting game.")
-                xbox.menu_b()
-        if game_vars.use_legacy_soundtrack():
-            memory.main.click_to_diag_progress(6,force=True)
-            # tts.message("Setting original soundtrack")
-            memory.main.wait_frames(3)
-            xbox.tap_down()
-            memory.main.wait_frames(3)
-            memory.main.click_to_diag_progress(8,force=True)
-        else:
-            memory.main.click_to_diag_progress(7,force=True)
-            #for i in range(8):
-            #    xbox.tap_b()
-    else:  # Load Game
-        while not memory.main.save_menu_open():
-            if memory.main.get_map() != 23:
-                FFXC.set_value("btn_start", 1)
-                memory.main.wait_frames(1)
-                FFXC.set_value("btn_start", 0)
-                memory.main.wait_frames(1)
-            elif memory.main.save_menu_cursor() == 0:
-                xbox.menu_down()
-            else:
-                xbox.menu_b()
 
 
 def new_game_2():
@@ -121,6 +66,10 @@ def listen_story():
                 FFXC.set_value("btn_back", 0)
                 memory.main.wait_frames(1)
 
+    # For Plat testing:
+    # if game_vars.platinum():
+    #     game_vars.set_booster_speed(2)
+    #     memory.main.preferred_game_speed()
     logger.info(f"### CSR check: {game_vars.csr()}")
     write_big_text("")
     checkpoint = 0

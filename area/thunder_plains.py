@@ -5,11 +5,10 @@ from tqdm.contrib.logging import logging_redirect_tqdm
 
 import battle.main
 import memory.main
-import memory.main
+import memory.equipment
 from memory.main import p2p_distance
 import menu
 import pathing
-import screen
 import vars
 import xbox
 import save_sphere
@@ -17,6 +16,7 @@ from json_ai_files.write_seed import write_big_text
 from paths import ThunderPlainsAgency, ThunderPlainsNorth, ThunderPlainsSouth
 from players import Auron, Tidus, Wakka
 from area.dream_zan import split_timer
+import reset
 
 from json_ai_files.write_seed import write_big_text
 
@@ -83,8 +83,8 @@ def south_pathing():
                         checkpoint = 20
                     elif checkpoint == 2 and game_vars.platinum():
                         checkpoint = 20
-                    elif checkpoint == 2 and game_vars.story_mode():
-                        checkpoint = 20
+                    # elif checkpoint == 2 and game_vars.story_mode():
+                    #     checkpoint = 20
                     elif checkpoint == 3 and not save_touched:
                         if next_enc_dist in range(375,415):
                             while not memory.main.battle_active():
@@ -103,15 +103,21 @@ def south_pathing():
                         save_touched = True
                         checkpoint += 1
                     elif checkpoint == 25:
-                        while memory.main.user_control():
-                            pathing.set_movement([-175, -487])
-                            xbox.tap_x()
-                        checkpoint += 1
+                        pathing.approach_actor_by_id(actor_id=8219, button='x')
+                        memory.main.wait_frames(30)
+                        if not memory.main.battle_active():
+                            logger.info("One cactuar released!")
+                            checkpoint += 1
+                        else:
+                            logger.info("Cactuar attempt failed.")
                     elif checkpoint == 33:
-                        while memory.main.user_control():
-                            pathing.set_movement([205, 160])
-                            xbox.tap_x()
-                        checkpoint += 1
+                        pathing.approach_actor_by_id(actor_id=8219, button='x')
+                        memory.main.wait_frames(30)
+                        if not memory.main.battle_active():
+                            logger.info("Two cactuar released!")
+                            checkpoint += 1
+                        else:
+                            logger.info("Cactuar attempt failed.")
                         logger.info("Now ready to dodge some lightning.")
                     elif checkpoint == 34:
                         memory_dodges = memory.main.consecutive_reached()
@@ -138,6 +144,9 @@ def south_pathing():
                                 write_big_text(f"Dodging {memory.main.l_strike_count()}/{total_dodges}")
                 else:
                     FFXC.set_neutral()
+                    if memory.main.game_over():
+                        reset.game_over_recover()
+                        checkpoint = 0
                     if travel_on:
                         travel_on = False
                         travel_distance += p2p_distance(last_position,new_position)
@@ -156,15 +165,12 @@ def south_pathing():
                     ):
                         xbox.tap_confirm()
                     elif memory.main.battle_active():
-                        result = battle.main.thunder_plains(
+                        if not battle.main.thunder_plains(
                             1, battle_count=battle_count
-                        )
-                        if not result:
-                            return 999
+                        ):
+                            checkpoint = 0
                     elif memory.main.menu_open():
                         xbox.tap_b()
-                    elif memory.main.game_over():
-                        return 999
     
     travel_distance += p2p_distance(last_position,new_position)
     logger.debug(f"End of section. Distance travelled: {round(travel_distance,2)}")
@@ -258,7 +264,7 @@ def agency_shop_part_2():  # We'll grab Auron's weapon from O'aka, Macalania Woo
     memory.main.click_to_diag_progress(92)
     while memory.main.shop_menu_dialogue_row() != 1:
         xbox.tap_down()
-    all_equipment = memory.main.all_equipment()
+    all_equipment = memory.equipment.all_equipment()
     tidus_longsword = [
         i
         for i, handle in enumerate(all_equipment)
@@ -310,11 +316,14 @@ def agency():
         str_count = memory.main.get_item_count_slot(memory.main.get_item_slot(87))
         if memory.main.user_control():
             if checkpoint == 1:
-                while not memory.main.diag_skip_possible():
-                    pathing.set_movement([2, -31])
-                    xbox.tap_b()
-                    memory.main.wait_frames(3)
+                pathing.approach_actor_by_id(8250, range=26)
+                # while not memory.main.diag_skip_possible():
+                #     pathing.set_movement([2, -31])
+                #     xbox.tap_b()
+                #     memory.main.wait_frames(3)
                 FFXC.set_neutral()
+                while not memory.main.diag_skip_possible():
+                    pass
                 agency_shop()
                 checkpoint += 1
             elif checkpoint == 4:
@@ -323,6 +332,7 @@ def agency():
                 FFXC.set_neutral()
                 memory.main.click_to_control()
                 checkpoint += 1
+                memory.main.set_game_speed(0)
             elif checkpoint == 7:
                 if not game_vars.csr():
                     kimahri_affection = memory.main.affection_array()[3]
@@ -334,31 +344,34 @@ def agency():
                     logger.debug(memory.main.affection_array())
                 checkpoint += 1
             elif checkpoint == 8:
-                while memory.main.user_control():
-                    pathing.set_movement([3, -52])
-                    xbox.tap_b()
-                FFXC.set_neutral()
-                memory.main.click_to_control()
-                if (
-                    game_vars.nemesis() or 
-                    game_vars.platinum() or
-                    game_vars.story_mode()
-                ):
-                    # Back in and out to spawn the chest
-                    FFXC.set_movement(-1, 1)
-                    while memory.main.get_map() != 263:
-                        pass
+                if memory.main.get_map() == 263:
+                    memory.main.check_near_actors_print(max_dist=60, super_coords=True)
+                    pathing.approach_actor_by_id(7)
+                # while memory.main.user_control():
+                #     pathing.set_movement([3, -52])
+                #     xbox.tap_b()
+                else:
                     FFXC.set_neutral()
-                    memory.main.wait_frames(3)
-                    while memory.main.get_map() != 256:
-                        pathing.set_movement([3, -150])
-                        xbox.tap_b()
-                    FFXC.set_neutral()
-                    memory.main.await_control()
-                checkpoint += 1
+                    memory.main.click_to_control()
+                    if (
+                        game_vars.nemesis() or 
+                        game_vars.platinum()
+                    ):
+                        # Back in and out to spawn the chest
+                        FFXC.set_movement(-1, 1)
+                        while memory.main.get_map() != 263:
+                            pass
+                        FFXC.set_neutral()
+                        memory.main.wait_frames(3)
+                        while memory.main.get_map() != 256:
+                            pathing.set_movement([3, -150])
+                            xbox.tap_b()
+                        FFXC.set_neutral()
+                        memory.main.await_control()
+                    checkpoint += 1
             elif (
                 checkpoint == 9
-                and (game_vars.nemesis() or game_vars.story_mode())
+                and (game_vars.nemesis())
                 and str_count < 3
             ):
                 pathing.set_movement([-73, 45])
@@ -392,9 +405,11 @@ def agency():
                 #memory.main.click_to_control()
                 sigil_obtained = True
             elif checkpoint == 11:
-                #game_vars.set_blitz_win(value=True)
-                FFXC.set_movement(0, 1)
-                memory.main.click_to_event()
+                pathing.approach_actor_by_id(16452)  # Pick up shield
+                memory.main.click_to_control_3()
+                checkpoint += 1
+                # FFXC.set_movement(0, 1)  # To next map
+                # memory.main.click_to_event()
 
             elif pathing.set_movement(ThunderPlainsAgency.execute(checkpoint)):
                 checkpoint += 1
@@ -405,6 +420,7 @@ def agency():
                 xbox.tap_confirm()
             elif checkpoint in [9,11]:
                 xbox.tap_confirm()
+    memory.main.preferred_game_speed()
 
 def check_speed():
     return memory.main.get_speed()
@@ -482,13 +498,12 @@ def north_pathing(battle_count: int):
             if memory.main.battle_active():
                 result = battle.main.thunder_plains(1, battle_count=battle_count)
                 if not result:
-                    return False
+                    reset.game_over_recover()
+                    checkpoint = 0
                 lunar_slot = memory.main.get_item_slot(56) != 255
                 speed_count = check_speed()
             elif memory.main.menu_open():
                 xbox.tap_b()
-            elif memory.main.game_over():
-                return False
 
     FFXC.set_neutral()
     travel_distance += p2p_distance(last_position,new_position)

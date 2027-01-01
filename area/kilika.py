@@ -32,6 +32,7 @@ def arrival():
 
     logger.info("Arrived at Kilika docks.")
     memory.main.click_to_control()
+    memory.main.preferred_game_speed()
 
     checkpoint = 0
     while memory.main.get_map() != 18:
@@ -120,6 +121,7 @@ def forest_1():
 
 
     game_vars.dont_skip_kilika_luck()
+    memory.main.preferred_game_speed()
 
     valefor_charge = Valefor.overdrive_percent() >= 20
     if game_vars.csr():
@@ -177,6 +179,7 @@ def forest_1():
                     memory.main.await_control()
                 else:
                     memory.main.click_to_control_dumb()
+                memory.main.set_game_speed(0)
                 checkpoint += 1
             elif checkpoint == 100 and save_after_pray:
                 save_sphere.touch_and_go()
@@ -238,20 +241,24 @@ def forest_1():
     # logs.write_stats("Kilika optimal battles (North):")
     # logs.write_stats(str(optimal_battles))
     
+    memory.main.preferred_game_speed()
+
+
     if memory.main.get_map() != 108 and game_vars.csr():
-        while not pathing.set_movement([-1,-4]):
-            pass
+        memory.main.set_game_speed(0)
+        
+        # Continuously move towards [-1, -1] and tap B for 3 seconds
+        start_time = time.time()
+        while time.time() - start_time < 3:
+            pathing.set_movement([-1, -1])
+            xbox.tap_b()
+            
         FFXC.set_neutral()
-        xbox.tap_b()
-        xbox.tap_b()
-        xbox.tap_b()
-        xbox.tap_b()
-        if memory.main.user_control():
-            while memory.main.user_control():
-                xbox.tap_b()
-        memory.main.await_control()
-        while not pathing.set_movement([-1,100]):
+        memory.main.preferred_game_speed()
+        
+        while not pathing.set_movement([-1, 100]):
             pass
+            
     
     while memory.main.get_map() != 108:
         if memory.main.user_control():
@@ -285,6 +292,7 @@ def trials(destro:bool=False):
     if game_vars.story_mode() or game_vars.platinum():
         destro = True
     checkpoint = 0
+    game_speed = memory.main.get_game_speed()
     while memory.main.get_map() != 45:
         if memory.main.user_control():
             # Spheres and glyphs
@@ -357,11 +365,15 @@ def trials(destro:bool=False):
                 memory.main.wait_frames(6)
                 checkpoint += 1
                    
-            elif checkpoint == 77:  # Push east towards hidden room
+            elif checkpoint in [76,77]:  # Push east towards hidden room
+                logger.debug("Push East")
+                FFXC.set_movement(1,1)
+                memory.main.wait_frames(16)
                 while memory.main.get_actor_coords(0)[0] < 44:
-                    FFXC.set_movement(1,-0.5)
+                    # FFXC.set_movement(1,0)
+                    pass
                 FFXC.set_neutral()
-                checkpoint += 1
+                checkpoint = 78
             elif checkpoint == 81:  # Push podium north to where it locks in.
                 FFXC.set_neutral()
                 memory.main.wait_frames(16)
@@ -376,6 +388,8 @@ def trials(destro:bool=False):
                     FFXC.set_movement(0,1)
                 FFXC.set_neutral()
                 checkpoint += 1
+                game_vars.set_booster_speed(game_speed)
+                memory.main.preferred_game_speed()
             elif checkpoint == 88:  # Pick up kilika sphere
                 approach_coords([58,208])
                 checkpoint += 1
@@ -415,6 +429,9 @@ def trials(destro:bool=False):
             elif pathing.set_movement(KilikaTrials.execute(checkpoint)):
                 checkpoint += 1
                 logger.debug(f"Checkpoint {checkpoint}")
+                if checkpoint == 70:
+                    game_vars.set_booster_speed(0)
+                    memory.main.preferred_game_speed()
         else:
             FFXC.set_neutral()
             if memory.main.diag_skip_possible():
@@ -423,6 +440,7 @@ def trials(destro:bool=False):
             # Map changes
             elif checkpoint < 53 and memory.main.get_map() == 45:  # Inner sanctum
                 checkpoint = 53
+                
 
 
 def trials_end():
@@ -539,6 +557,7 @@ def forest_3():
                 if get_primer:
                     while not pathing.set_movement([-32,-200]):
                         pass
+                    memory.main.set_game_speed(0)
                     while not pathing.set_movement([-14,-200]):
                         pass
                     while memory.main.get_map() != 151:
@@ -553,6 +572,8 @@ def forest_3():
                     FFXC.set_neutral()
                     memory.main.await_control()
                     get_primer=False
+                
+                    memory.main.preferred_game_speed()
                 if coords[0] > -51:
                     pathing.set_movement([-59,-203])
                 elif coords[0] > -135:

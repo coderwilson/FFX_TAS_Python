@@ -10,7 +10,7 @@ import save_sphere
 import screen
 import vars
 import xbox
-from nemesis.arena_prep import split_timer
+from area.dream_zan import split_timer
 from paths import BaajHallway, BaajPuzzle, BaajRamp
 from players import CurrentPlayer, Rikku, Tidus
 from json_ai_files.write_seed import write_big_text

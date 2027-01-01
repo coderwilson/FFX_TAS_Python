@@ -173,13 +173,18 @@ def float_from_integer(integer):
 
 def check_near_actors(wait_results:bool = False, max_dist = 200, super_coords:bool=False):
     count = 0
+    ret_index = []
+    ret_char_id = []
     for i in range(get_actor_array_size()):
         if get_actor_id(i) != 52685 and pathing.distance(i,use_super_coords=super_coords) < max_dist:
             logger.debug(f"Actor {i}: {get_actor_id(i)}, {pathing.distance(i,use_super_coords=super_coords)}")
+            ret_index.append(i)
+            ret_char_id.append(get_actor_id(i))
             count += 1
     if wait_results:
         FFXC.set_neutral()
         wait_frames(300)
+    return ret_index, ret_char_id
 
 
 def check_near_actors_print(wait_results:bool = False, max_dist = 200, super_coords:bool=False):
@@ -260,11 +265,13 @@ def set_rng_seed(value):
     logger.info(type(process))
     return process.write_bytes(key, value, 1)
 
-
-def game_over():
+def battle_results() -> int:
     global base_value
     key = base_value + 0x00D2C9F1
-    if process.read_bytes(key, 1) == 1:
+    return process.read_bytes(key, 1)
+
+def game_over():
+    if battle_results() == 1:
         return True
     else:
         return False
@@ -279,37 +286,54 @@ def battle_complete():
 
 
 def battle_arena_results():
-    global base_value
-    if process.read_bytes(base_value + 0x00D2C9F1, 1) == 2:
-        return True
-    return False
+    return bool(battle_results() == 2)
 
 
 def game_over_reset():
     global base_value
     key = base_value + 0x00D2C9F1
+    process.write_bytes(key, 2, 1)
+    key = base_value + 0x00D2A8E0
     process.write_bytes(key, 0, 1)
 
 
-def battle_value():
-    # Used for wrap_up function only
+def battle_value() -> int:
     key = base_value + 0x00D2A8E0
     return process.read_bytes(key, 1)
 
 
-def battle_active() -> bool:
+def battle_active(depth:int = 0) -> bool:
     global base_value
     key = base_value + 0x00D2A8E0
     value = process.read_bytes(key, 1)
-    if value == 1:
+    if get_story_progress() < 12:
+        # No battles this early in the story.
+        return False
+    if battle_value() == 0 and battle_results() != 0:
+        return False
+    return True
+
+    '''
+    if value in [0,1]:
         if diag_skip_possible() and not turn_ready():
             xbox.tap_confirm()
         return True
-    return False
+    if value == 2:
+        return False
+    if value == 3:
+        return False
+
+    if depth > 10:
+        return False
+    wait_frames(3)
+    return battle_active(depth+1)
+    '''
 
 
 def battle_wrap_up_active():
     # Not working yet, this memory value does not trigger after-battle screens
+    if game_over():
+        return False
     global base_value
     key = base_value + 0x014408AC
     value = process.read_bytes(key, 4) & 0x20000
@@ -400,6 +424,13 @@ def portal_cursor():
     try:
         key = base_value + 0x001467A7A
         return process.read_bytes(key, 1)
+    except:
+        return 255
+    
+def clear_portal_cursor():
+    try:
+        key = base_value + 0x001467A7A
+        return process.write_bytes(key, 0, 1)
     except:
         return 255
     
@@ -557,6 +588,8 @@ def click_to_control_dumb():
             while not user_control():
                 xbox.tap_b()
                 pbar.update()
+                if game_over():
+                    return False
     logger.debug("User control restored.")
     return True
 
@@ -568,6 +601,8 @@ def click_to_control_smart(allow_story_mode:bool=False):
         FFXC.set_neutral()
         while not user_control():
             xbox.tap_confirm()
+            if game_over():
+                return False
         return True
     logger.debug("Awaiting control (clicking only when appropriate - dialog)")
     wait_frames(6)  # Why?
@@ -576,6 +611,8 @@ def click_to_control_smart(allow_story_mode:bool=False):
         with tqdm(bar_format=fmt) as pbar:
             pbar.set_description("Awaiting control")
             while not user_control():
+                if game_over():
+                    return False
                 if battle_active():
                     while battle_active():
                         xbox.tap_b()
@@ -1024,16 +1061,6 @@ def get_power():
         return get_item_count_slot(power_slot)
 
 
-def set_power(qty):
-    global base_value
-
-    slot = get_item_slot(70)
-    key = base_value + item_count_addr(slot)
-    process.write_bytes(key, qty, 1)
-    power = get_power()
-    return power
-
-
 def get_mana():
     global base_value
 
@@ -1052,16 +1079,6 @@ def get_speed():
         return 0
     else:
         return get_item_count_slot(speed_slot)
-
-
-def set_speed(qty):
-    global base_value
-
-    slot = get_item_slot(72)
-    key = base_value + item_count_addr(slot)
-    process.write_bytes(key, qty, 1)
-    speed = get_speed()
-    return speed
 
 
 def get_battle_hp():
@@ -1596,17 +1613,6 @@ def state_silence(character):
     return result
 
 
-def state_silence(character):
-    global process
-    global base_value
-    base_pointer = base_value + 0xD334CC
-    base_pointer_address = process.read(base_pointer)
-    offset = (0xF90 * character) + 0x609
-    result = process.read_bytes(int(base_pointer_address+offset), 1)
-    logger.debug(f"Silence turns remaining for char {character}: {result}")
-    return result
-
-
 def print_all_statuses():
     global process
     global base_value
@@ -1709,14 +1715,16 @@ def menu_open():
     global base_value
 
     key = base_value + 0x00F407E4
-    menu_open = process.read_bytes(key, 1)
-    if menu_open == 0:
+    menu_num = process.read_bytes(key, 1)
+    # logger.debug(f"Menu Open value: {menu_num}")
+    if menu_num == 0:
         return False
     else:
         return True
 
 
 def close_menu():
+    logger.debug("close_menu")
     while menu_open():
         xbox.tap_a()
 
@@ -2166,27 +2174,41 @@ def update_formation(first_char, second_char, third_char, *, full_menu_close=Tru
     if Counter(order[:3]) == Counter(order_final[:3]):
         logger.debug("Good to go, no action taken.")
     else:
-        logger.debug(f"Converting from formation: {order}")
-        logger.debug(f"Into formation: {order_final}")
+        logger.info(f"Converting from formation: {order}")
+        logger.info(f"Into formation: {order_final}")
+
+        # Attempt to open the menu so the last logs get captured.
+        FFXC.set_neutral()
+        while not (menu_open() and get_menu_cursor_pos() == 7):
+            if not menu_open():
+                # logger.warning("Opening menu")
+                if not open_menu():
+                    return
+                wait_frames(6)
+            menu_direction(get_menu_cursor_pos(), 7, 11)
+            if game_vars.use_pause():
+                wait_frames(1)
+        
         replacement_dict = {}
         new_characters = [x for x in order_final[:3] if x not in order[:3]]
         for i in range(3):
             if order[i] in order_final[:3]:
                 replacement_dict[i] = order[i]
-            else:
+            elif new_characters:
                 replacement_dict[i] = new_characters.pop()
+            else:
+                replacement_dict[i] = order[i]
         for i in range(3):
             order_final[i] = replacement_dict[i]
-        while not menu_open():
-            if not open_menu():
-                return
-        FFXC.set_neutral()
-        while get_menu_cursor_pos() != 7:
-            menu_direction(get_menu_cursor_pos(), 7, 11)
-            if game_vars.use_pause():
-                wait_frames(1)
         while menu_number() != 14:
-            xbox.menu_b()
+            if not menu_open():
+                return update_formation(
+                    first_char=first_char,
+                    second_char=second_char,
+                    third_char=third_char,
+                    full_menu_close=full_menu_close)
+            else:
+                xbox.menu_b()
         start_pos = 0
         while Counter(order[:3]) != Counter(order_final[:3]):
             # Select target in the wrong spot.
@@ -2421,18 +2443,27 @@ def controlled_actor_index():
 
 def actor_index(actor_num: int = 41):
     # If non-unique, choose the closest one.
-    return_index = 255
     c = controlled_actor_index()
+    return_array = []
+    
     for x in range(get_actor_array_size()):
         actor_mem = get_actor_id(x)
         if actor_num == actor_mem:
-            if (
-                return_index == 255 or 
-                distance(actor_index=return_index, alt_index=c) > distance(actor_index=x, alt_index=c)
-            ):
-                return_index = x
-    return return_index
-
+            return_array.append(x)
+            
+    # Fixed length check
+    if len(return_array) == 0:
+        return 255
+        
+    # Fixed while loop condition and using .pop() / del by index
+    while len(return_array) > 1:
+        pos_0 = distance(actor_index=return_array[0], alt_index=c)
+        pos_1 = distance(actor_index=return_array[1], alt_index=c)
+        if pos_0 < pos_1:
+            return_array.pop(1)  # Or: del return_array[1]
+        else:
+            return_array.pop(0)  # Or: del return_array[0]
+    return return_array[0]
 
 def mrr_guy_coords():
     logger.debug("Searching for MRR guy")
@@ -2622,6 +2653,13 @@ def diag_progress_flag():
     return process.read_bytes(key, 4)
 
 
+def reset_diag(set_val=0):
+    global base_value
+
+    key = base_value + 0x00F25A80
+    process.write_bytes(key, set_val, 4)
+
+
 def click_to_diag_progress(num, force=False):
     logger.debug(f"Clicking to dialog progress: {num}")
     last_num = diag_progress_flag()
@@ -2659,6 +2697,12 @@ def set_game_speed(set_val):
     key = base_value + 0x008E82A4
     process.write_bytes(key, set_val, 1)
 
+def preferred_game_speed():
+    global base_value
+
+    key = base_value + 0x008E82A4
+    process.write_bytes(key, game_vars.booster_speed(), 1)
+    
 
 def print_rng_36():
     global base_value
@@ -2952,27 +2996,6 @@ class BlitzActor:
             self.is_aggro = get_blitz_aggro(self.num)
         else:
             self.is_aggro = False
-'''
-class BlitzActor:
-    def __init__(self, player_num: int):
-        self.num = player_num
-        self.position = get_actor_coords(self.num)
-        self.distance = 0
-
-    def update_coords(self, active_player=12):
-        self.position = get_actor_coords(self.num + 2)
-        self.distance = 100
-
-    def get_coords(self):
-        coords = get_actor_coords(self.num)
-        return coords
-
-    def current_hp(self):
-        return blitz_hp(self.num)
-
-    def aggro(self):
-        return get_blitz_aggro(self.num)
-'''
 
 def blitz_actor_order(position:int):
     global base_value
@@ -3219,6 +3242,22 @@ def blitz_tournament_active():
     return bool(blitz_tournament_prizes()[3] != 0)
 
 
+def blitz_tourney_wins(team:int):
+    global base_value
+    key = base_value + 0xD2E0F6 + team
+    return process.read_bytes(key, 1)
+
+def blitz_tourney_losses(team:int):
+    global base_value
+    key = base_value + 0xD2E0FC + team
+    return process.read_bytes(key, 1)
+
+def blitz_completed_games():
+    global base_value
+    key = base_value + 0xD2E102
+    return process.read_bytes(key, 1)
+
+
 def wakka_total_battles():
     global base_value
     ret_val = process.read_bytes(base_value + 0xD322FC, 4)
@@ -3265,707 +3304,12 @@ def get_zone():
     return read_val(0x00D2CAA0, 2)
 
 
-# ------------------------------
-# Equipment array
-
-# 0x0 - ushort - name/group (?)
-# 0x3 - byte - wpn./arm. state
-# 0x4 - byte - owner char (basis for field below)
-# 0x5 - byte - equip type idx. (
-#              0 = cur. chara wpn.,
-#              1 = cur. chara arm.,
-#              2 = next chara wpn., etc.)
-# 0x6 - byte - equip icon shown?
-#              (purely visual - a character will still keep it equipped
-#              if his stat struct says so)
-# 0x8 - byte - atk. type
-# 0x9 - byte - dmg. constant
-# 0xA - byte - base crit rate (armor has one too!!!)
-# 0xB - byte - slot count (cannot be < abi count, game won't let you)
-# 0xC - ushort - wpn./arm. model (?)
-# 0xE - ushort - auto-ability 1
-# 0x10 - ushort - auto-ability 2
-# 0x12 - ushort - auto-ability 3
-# 0x14 - ushort - auto-ability 4
-
-
-def get_equip_type(equip_num):
-    global base_value
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x05
-    ret_val = process.read_bytes(key, 1)
-    return ret_val
-
-def get_equip_legit_byte(equip_num):
-    global base_value
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x03
-    ret_val = process.read_bytes(key, 1)
-    return ret_val
-
-def get_equip_legit(equip_num, report:bool=False):
-    #return True
-    global base_value
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x03
-    ret_val = process.read_bytes(key, 1)
-    owner = get_equip_owner(equip_num=equip_num)
-    if report:
-        logger.warning(f"========Legitimacy check {equip_num}=========")
-        logger.warning(f"Owner: {owner}")
-        if get_equip_type(equip_num) == 1:
-            type_val = "Armor"
-        else:
-            type_val = "Weapon"
-        logger.warning(f"Type: {type_val}")
-        logger.warning(f"Legitimacy: {ret_val} | {(ret_val & 2)}")
-        logger.warning(f"Abilities: {get_equip_abilities(equip_num=equip_num)}")
-        logger.warning("====================================")
-    if not get_equip_exists(equip_num=equip_num):
-        #logger.debug(f"Equip num/pos {equip_num} does not exist.")
-        return False
-    if ret_val == 2:
-        # Equipment is hidden (i.e. char not in party, or Seymour/aeons)
-        return False
-    if owner in range(7):
-        return True
-    return False
-
-def analyze_equipment(max_equip_count=200):
-    """
-    Iterates through all equipment items, checking for items that exist 
-    but fail the legitimacy check.
-    """
-    all_items = []
-    print("--- Starting Illegitimate Equipment Analysis ---")
-    
-    for equip_num in range(max_equip_count):
-        # Check existence first
-        exists = get_equip_exists(equip_num)
-
-        if exists:
-            # If it exists, check for legitimacy
-            is_legit = get_equip_legit(equip_num)
-            
-            # The core condition: Exists AND NOT Legitimate
-            # if not is_legit:
-            try:
-                # Instantiate Equipment class to gather all item attributes
-                item = Equipment(equip_num)
-                if item.owner() < 8:
-                    all_items.append({
-                        "num": equip_num,
-                        "type": item.equipment_type(),
-                        "owner": item.owner(),
-                        "abilities": item.abilities(),
-                        "slots": item.slot_count(),
-                        "is_equipped": item.is_equipped(),
-                        "is_legit": get_equip_legit(equip_num),
-                        "legit_byte": item.check_legit_byte()
-                    })
-
-            except Exception as e:
-                # Log an error if object creation fails (shouldn't happen here)
-                logger.warning(f"Error creating Equipment object for #{equip_num}: {e}")
-
-    # Print Summary Report
-    if all_items:
-        print(f"\n[!!!] Found {len(all_items)} item(s):")
-        print("-------------------------------------------------------")
-        for item in all_items:
-            type_label = "Armor" if item['type'] == 1 else "Weapon"
-            equipped_status = "Yes" if item['is_equipped'] == 1 else "No"
-            # print(f"| ID: {item['num']:<4} | Type: {type_label:<6} | Owner: {item['owner']:<3} | Slots: {item['slots']:<1} | legit_byte: {item['legit']}")
-            print(f"| ID: {item['num']:<4} | Owner: {item['owner']:<3} | legit: {item['is_legit']} | legit_byte: {item['legit_byte']} | Abilities: {item['abilities']}")
-        print("-------------------------------------------------------")
-    else:
-        print("\nAnalysis complete. No illegitimate existing equipment found.")
-    
-    print("--- Analysis Finished ---")
-    return all_items
-
-
-# def is_equip_brotherhood(equip_num):
-#     if get_equip_owner(equip_num) == 0:
-#         global base_value
-#         base_pointer = base_value + 0x00D30F2C
-#         key = base_pointer + (0x16 * equip_num) + 0x03
-#         ret_val = process.read_bytes(key, 1)
-#         if ret_val == 9:
-#             return True
-#     return False
-
-def get_equip_flags(equip_num):
-    global base_value
-    base_pointer = base_value + 0x00D30F2C
-    # Offset 0x03 is the flags byte
-    key = base_pointer + (0x16 * equip_num) + 0x03
-    return process.read_bytes(key, 1)
-
-def is_equip_brotherhood(equip_num):
-    flags = get_equip_flags(equip_num)
-    # Check if the 3rd bit (0x08) is set
-    return (flags & 0x08) != 0
-
-def is_equip_celestial(equip_num):
-    flags = get_equip_flags(equip_num)
-    # Check if the 2nd bit (0x04) is set
-    return (flags & 0x04) != 0
-
-def is_equip_hidden(equip_num):
-    flags = get_equip_flags(equip_num)
-    # Check if the 1st bit (0x02) is set
-    return (flags & 0x02) != 0
-
-def get_equip_owner(equip_num):
-    global base_value
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x04
-    ret_val = process.read_bytes(key, 1)
-    return ret_val
-
-
-def get_equip_slot_count(equip_num):
-    global base_value
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x0B
-    ret_val = process.read_bytes(key, 1)
-    return ret_val
-
-
-def get_equip_equipped_by(equip_num):
-    global base_value
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x06
-    ret_val = process.read_bytes(key, 1)
-    return ret_val
-
-
-def get_equip_abilities(equip_num):
-    global base_value
-    ret_val = [255, 255, 255, 255]
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x0E
-    ret_val[0] = process.read_bytes(key, 2)
-    key = base_pointer + (0x16 * equip_num) + 0x10
-    ret_val[1] = process.read_bytes(key, 2)
-    key = base_pointer + (0x16 * equip_num) + 0x12
-    ret_val[2] = process.read_bytes(key, 2)
-    key = base_pointer + (0x16 * equip_num) + 0x14
-    ret_val[3] = process.read_bytes(key, 2)
-    return ret_val
-
-
-def get_equip_exists(equip_num):
-    global base_value
-
-    base_pointer = base_value + 0x00D30F2C
-    key = base_pointer + (0x16 * equip_num) + 0x02
-    ret_val = process.read_bytes(key, 1)
-
-    return ret_val
-
-
-class Equipment:
-    def __init__(self, equip_num):
-        self.num = equip_num
-        self.equip_type = get_equip_type(equip_num)
-        self.equip_owner = get_equip_owner(equip_num)
-        self.equip_owner_alt = get_equip_owner(equip_num)
-        self.equip_abilities = get_equip_abilities(equip_num)
-        self.equip_status = get_equip_equipped_by(equip_num)
-        self.slots = get_equip_slot_count(equip_num)
-        self.exists = get_equip_exists(equip_num)
-        # Store the raw flags byte for bitwise checking
-        self.flags = get_equip_flags(equip_num)
-
-    def create_custom(
-        self, e_type: int, e_owner_1: int, e_owner_2: int, e_slots: int, e_abilities
-    ):
-        self.equip_type = e_type
-        self.equip_owner = e_owner_1
-        self.equip_owner_alt = e_owner_2
-        self.equip_abilities = e_abilities
-        self.equip_status = 255
-        self.slots = e_slots
-        self.exists = 1
-        self.flags = 0  # Default no flags
-
-    def equipment_type(self):
-        return self.equip_type
-
-    def owner(self):
-        return self.equip_owner
-
-    def owner_alt(self):
-        return self.equip_owner_alt
-
-    def abilities(self):
-        return self.equip_abilities
-
-    def has_ability(self, ability_num):
-        if ability_num in self.equip_abilities:
-            return True
-        return False
-
-    def is_equipped(self) -> bool:
-        return (self.equip_status != 255)
-
-    def check_legit_byte(self):
-        return self.legit_byte
-
-    def slot_count(self):
-        return self.slots
-
-    def equip_exists(self):
-        return self.exists
-
-    def is_brotherhood(self):
-        """Returns True if the Brotherhood flag (bit 3) is set."""
-        return (self.flags & 0x08) != 0
-
-    def is_celestial(self):
-        """Returns True if the Celestial flag (bit 2) is set."""
-        return (self.flags & 0x04) != 0
-
-    def is_hidden(self):
-        """Returns True if the Hidden flag (bit 1) is set."""
-        return (self.flags & 0x02) != 0
-        
-    def check_legit_byte(self):
-        """Returns the raw flags byte for debugging."""
-        return self.flags
-
-
-def all_equipment():
-    equip_handle_array = []
-    for i in range(200):
-        if get_equip_legit(i):
-            equip_handle_array.append(Equipment(i))
-    return equip_handle_array
-
-
-def weapon_array_character(char_num):
-    equip_handles = all_equipment()
-    first_equipment = True
-    char_weaps = []
-    while len(equip_handles) > 0:
-        current_handle = equip_handles.pop(0)
-        #logger.debug("===========================")
-        #logger.debug(f"Owner: {current_handle.owner()}")
-        #logger.debug(f"Type (0 for weapon): {current_handle.equipment_type()}")
-        #logger.debug(f"Abilities: {current_handle.abilities()}")
-        #logger.debug("===========================")
-        if current_handle.owner() == char_num and current_handle.equipment_type() == 0:
-            char_weaps.append(current_handle)
-    return char_weaps
-
-
-def equipped_weapon_has_ability(char_num: int = 1, ability_num: int = 32769):
-    equip_handles = weapon_array_character(char_num)
-    while len(equip_handles) > 0:
-        current_handle = equip_handles.pop(0)
-        if current_handle.is_equipped():
-            # logger.debug(f"Owner: {current_handle.owner()}")
-            # logger.debug(f"Equipped: {current_handle.is_equipped()}")
-            # logger.debug(f"Has Ability: {current_handle.has_ability(ability_num)}")
-            if current_handle.has_ability(ability_num):
-                return True
-            else:
-                return False
-
-def equipped_weapon_slot_count(char_num:int):
-    equip_handles = weapon_array_character(char_num)
-    while len(equip_handles) > 0:
-        current_handle = equip_handles.pop(0)
-        if current_handle.is_equipped():
-            return current_handle.slot_count()
-
-
-
-def equipped_weapon_current_abilities(char_num: int = 1):
-    equip_handles = weapon_array_character(char_num)
-    while len(equip_handles) > 0:
-        current_handle = equip_handles.pop(0)
-        if current_handle.is_equipped():
-            return current_handle.abilities()
-
-def check_thunder_strike() -> int:
-    results = 0
-    tidus_weaps = weapon_array_character(0)
-    while len(tidus_weaps) > 0:
-        current_handle = tidus_weaps.pop(0)
-        if current_handle.has_ability(0x8026):
-            results += 1
-            break
-
-    wakka_weaps = weapon_array_character(4)
-    while len(wakka_weaps) > 0:
-        current_handle = wakka_weaps.pop(0)
-        if current_handle.has_ability(0x8026):
-            results += 2
-            break
-    return results
-
-def check_any_odap(char_id:int, prio_odap:bool=False) -> list:
-    char_weaps = weapon_array_character(char_id)
-    best_weap = []
-    best_value = 0
-    new_weap = []
-    new_value = 0
-    for current_handle in char_weaps:
-        if not current_handle.is_celestial():
-            if current_handle.has_ability(0x800F):
-                new_weap.append(0x800F)
-                new_value += 3
-            if current_handle.has_ability(0x8013):
-                new_weap.append(0x8013)
-                new_value += 3
-            if current_handle.has_ability(0x800E):
-                new_weap.append(0x800E)
-                new_value += 2
-            if current_handle.has_ability(0x8012):
-                new_weap.append(0x8012)
-                new_value += 2
-            if current_handle.has_ability(0x8011):
-                new_weap.append(0x8011)
-                if prio_odap:
-                    new_value += 8
-                else:
-                    new_value += 1
-        if new_value > best_value:
-            best_weap = new_weap
-            best_value = new_value
-        new_weap = []
-        new_value = 0
-    return best_weap
-
-
-def check_zombie_strike():
-    ability = 0x8032
-
-    char_weaps = weapon_array_character(0)  # Tidus
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_zombie(0)
-            return True
-
-    char_weaps = weapon_array_character(1)  # Yuna
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_zombie(1)
-            return True
-
-    char_weaps = weapon_array_character(2)  # Auron
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_zombie(2)
-            return True
-
-    char_weaps = weapon_array_character(3)  # Kimahri
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_zombie(3)
-            return True
-
-    char_weaps = weapon_array_character(4)  # Wakka
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_zombie(4)
-            return True
-
-    char_weaps = weapon_array_character(5)  # Lulu
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_zombie(5)
-            return True
-
-    char_weaps = weapon_array_character(6)  # Rikku
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_zombie(6)
-            return True
-
-    return False
-
-
-def check_ability(ability=0x8032):
-    results = [False, False, False, False, False, False, False]
-
-    char_weaps = weapon_array_character(0)  # Tidus
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            results[0] = True
-
-    char_weaps = weapon_array_character(1)  # Yuna
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            results[1] = True
-
-    char_weaps = weapon_array_character(2)  # Auron
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            results[2] = True
-
-    char_weaps = weapon_array_character(3)  # Kimahri
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            results[3] = True
-
-    char_weaps = weapon_array_character(4)  # Wakka
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            results[4] = True
-
-    char_weaps = weapon_array_character(5)  # Lulu
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            results[5] = True
-    try:
-        char_weaps = weapon_array_character(6)  # Rikku
-        while len(char_weaps) > 0:
-            current_handle = char_weaps.pop(0)
-            if current_handle.has_ability(ability):
-                results[6] = True
-    except Exception:
-        # Rikku not yet in the party.
-        results[6] = False
-
-    return results
-
-
-def check_ability_armor(ability=0x8032, slot_count: int = 99):
-    results = [False, False, False, False, False, False, False]
-
-    char_weaps = armor_array_character(0)  # Tidus
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            if slot_count != 99:
-                if current_handle.slot_count() != slot_count:
-                    results[0] = False
-                else:
-                    results[0] = True
-            else:
-                results[0] = True
-
-    char_weaps = armor_array_character(1)  # Yuna
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            if slot_count != 99:
-                if current_handle.slot_count() != slot_count:
-                    results[1] = False
-                else:
-                    results[1] = True
-            else:
-                results[1] = True
-
-    char_weaps = armor_array_character(2)  # Auron
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            if slot_count != 99:
-                if current_handle.slot_count() != slot_count:
-                    results[2] = False
-                else:
-                    results[2] = True
-            else:
-                results[2] = True
-
-    char_weaps = armor_array_character(3)  # Kimahri
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            if slot_count != 99:
-                if current_handle.slot_count() != slot_count:
-                    results[3] = False
-                else:
-                    results[3] = True
-            else:
-                results[3] = True
-
-    char_weaps = armor_array_character(4)  # Wakka
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            if slot_count != 99:
-                if current_handle.slot_count() != slot_count:
-                    results[4] = False
-                else:
-                    results[4] = True
-            else:
-                results[4] = True
-
-    char_weaps = armor_array_character(5)  # Lulu
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            if slot_count != 99:
-                if current_handle.slot_count() != slot_count:
-                    results[5] = False
-                else:
-                    results[5] = True
-            else:
-                results[5] = True
-
-    char_weaps = armor_array_character(6)  # Rikku
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        logger.debug(current_handle.abilities())
-        if current_handle.has_ability(ability):
-            if slot_count != 99:
-                if current_handle.slot_count() != slot_count:
-                    results[6] = False
-                else:
-                    results[6] = True
-            else:
-                results[6] = True
-        logger.debug(results[6])
-
-    return results
-
-
-def weapon_armor_cursor():
-    global base_value
-    return process.read_bytes(base_value + 0x0146A5E4, 1)
-
-
-def customize_menu_array():
-    ret_array = []
-    global base_value
-    for x in range(90):
-        offset = 0x1197730 + (x * 4)
-        ret_array.append(process.read_bytes(base_value + offset, 2))
-    return ret_array
-
-
-def check_nea_armor():
-    ability = 0x801D
-
-    char_weaps = armor_array_character(1)  # Yuna
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_ne_armor(1)
-            return True
-
-    char_weaps = armor_array_character(2)  # Auron
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_ne_armor(2)
-            return True
-
-    char_weaps = armor_array_character(3)  # Kimahri
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_ne_armor(3)
-            return True
-
-    char_weaps = armor_array_character(5)  # Lulu
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_ne_armor(5)
-            return True
-
-    char_weaps = armor_array_character(4)  # Wakka
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_ne_armor(4)
-            return True
-
-    char_weaps = armor_array_character(6)  # Rikku
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_ne_armor(6)
-            return True
-
-    char_weaps = armor_array_character(0)  # Tidus
-    while len(char_weaps) > 0:
-        current_handle = char_weaps.pop(0)
-        if current_handle.has_ability(ability):
-            game_vars.set_ne_armor(0)
-            return True
-
-    return False
-
-
 def shop_menu_dialogue_row():
     return read_val(0x0146780A)
 
 
 def airship_shop_dialogue_row():
     return read_val(0x014676D2)
-
-
-def hunter_spear():
-    kim_weap_handles = weapon_array_character(3)
-    if len(kim_weap_handles) == 1:
-        return False
-    else:
-        while len(kim_weap_handles) > 0:
-            current_handle = kim_weap_handles.pop(0)
-            if current_handle.abilities() == [0x800B, 0x8000, 0x8064, 0x00FF]:
-                return True
-    return False
-
-
-def armor_array_character(char_num):
-    equip_handles = all_equipment()
-    first_equipment = True
-    char_weaps = []
-    while len(equip_handles) > 0:
-        current_handle = equip_handles.pop(0)
-        if current_handle.owner() == char_num and current_handle.equipment_type() == 1:
-            if first_equipment:
-                char_weaps = [current_handle]
-                first_equipment = False
-            else:
-                char_weaps.append(current_handle)
-    try:
-        return char_weaps
-    except Exception:
-        return []
-
-
-def equipped_armor_has_ability(char_num: int, ability_num: int = 0x801D):
-    try:
-        equip_handles = armor_array_character(char_num)
-        while len(equip_handles) > 0:
-            current_handle = equip_handles.pop(0)
-            if current_handle.is_equipped():
-                if current_handle.has_ability(ability_num):
-                    return True
-                else:
-                    return False
-        return False
-    except:
-        return False
 
 
 def equip_weap_cursor():
@@ -4939,6 +4283,10 @@ def ambush_count(battles:int=0,extra:int=0):
             count += 1
     return count
 
+def next_battle_is_ambush():
+    if ambushes()[0] == 1:  # First battle (human read-able)
+        return True
+    return False
 
 def rikku_mix_damage() -> List[int]:
     initial_rng_vals = rng_array_from_index(index=26, array_len=9)

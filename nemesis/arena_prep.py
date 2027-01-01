@@ -8,6 +8,9 @@ import battle.main
 import battle.utils
 import load_game
 import memory.main
+from memory.main import get_encounter_id, rng_array_from_index
+import memory.equipment
+from memory.unlocks import od_mode_unlocks, limit_mode_counters
 import menu
 from memory.yojimbo_rng import zanmato_gil_needed, first_turn_action_occurs
 import nemesis.arena_select
@@ -26,7 +29,13 @@ import screen
 import vars
 import xbox
 import pyautogui
-from area.platinum import next_blitzball, grid_check, grid_check_early, tonberry_levels_battle
+from area.platinum import (
+    next_blitzball, 
+    grid_check, 
+    grid_check_early, 
+    tonberry_levels_battle,
+    cactuar_levels_battle,
+)
 from json_ai_files.write_seed import write_custom_message
 from area.dream_zan import new_game
 from paths.nem import (
@@ -45,9 +54,16 @@ from paths.nem import (
 )
 from players import Auron, CurrentPlayer, Lulu, Rikku, Tidus, Wakka, Yuna, Kimahri, Yojimbo
 from gamestate import game
-from area.dream_zan import split_timer
 from json_ai_files.write_seed import write_big_text
 from sphere_grid.completion_functions import get_grid, stock_return_sphere
+import time
+from reset import game_over_recover
+from platinum.advanced_farm import (
+    comrade_check_battle,
+    comrade_wait_battle,
+    farm_set_formation,
+    decide_comrade_logic
+)
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -62,11 +78,12 @@ def unlock_omega(x:int = 72,y:int = -36):
     y = abs(y) * -1
     while memory.main.get_coords()[0] < -257:
         pathing.set_movement([-258, 345])
+    map = memory.main.get_map()
+    pathing.approach_actor_by_id(actor_id=8449)
+    memory.main.set_game_speed(0)
+    while map == memory.main.get_map():
+        xbox.tap_confirm()
     while memory.main.get_map() not in [382, 999]:
-        if memory.main.user_control():
-            pathing.set_movement([-251, 340])
-        else:
-            FFXC.set_neutral()
         if memory.main.diag_progress_flag() == 4:
             xbox.menu_a()
         else:
@@ -112,18 +129,90 @@ def unlock_omega(x:int = 72,y:int = -36):
         logger.debug(f"[{x_val},{y_val}] | {step}")
     FFXC.set_neutral()
     memory.main.wait_frames(30)
+    memory.main.preferred_game_speed()
     xbox.menu_b()
     while memory.main.get_map() not in [194, 374]:
         xbox.menu_a()
     write_custom_message(f"Cho?\nCHO?!?!\nCHOCOBOOO!!!\nAnd mirror\n{game.state} {game.step}")
 
+def check_for_enemy_turn(last_next_turn, last_hp):
+    start_time = time.time()
+    last_print_time = start_time
+    new_hp = memory.main.get_battle_hp()
 
-def battle_farm_defer(yuna_attack=True, fayth_cave=True) -> bool:
+    logger.debug(f"Last HP: {last_hp}")
+    logger.debug(f"-New HP: {new_hp}")
+    for i in range(len(last_hp)):
+        if last_hp[i] != new_hp[i]:
+            return True
+    
+    while not (
+        memory.main.turn_ready() or
+        memory.main.battle_wrap_up_active()
+        or memory.main.game_over()
+    ):
+        current_time = time.time()
+        # Report once per second
+        if current_time - last_print_time >= 1.0:
+            # print(
+            #     f"[Waiting] turn_ready: {memory.main.turn_ready()}, "
+            #     f"battle_wrap_up_active: {memory.main.battle_wrap_up_active()}, "
+            #     f"game_over: {memory.main.game_over()}"
+            # )
+            logger.debug(
+                f"Enemy turn check: "
+                f"Turn Ready? {memory.main.turn_ready()}, "
+                f"Wrap up? {memory.main.battle_wrap_up_active()}, "
+                f"Game over? {memory.main.game_over()}"
+            )
+            last_print_time = current_time
+            
+        pass
+    print(
+        f"{memory.main.turn_ready()}, "
+        f"{memory.main.battle_wrap_up_active()}, "
+        f"{memory.main.game_over()}"
+    )
+    if memory.main.game_over():
+        game_over_recover()
+        return False
+    new_next_turn = memory.main.get_next_turn()
+    if last_next_turn >= 20 and new_next_turn < 20:
+        return True
+    return False
 
-    battles = memory.main.wakka_total_battles()
-    steals = memory.main.rikku_total_steals()
-    write_big_text(f"Defer battle\n{battles} | {steals}")
-    logger.debug(f"Defer Battle Start: {memory.main.get_encounter_id()}")
+ENCOUNTER_ATTACK_TARGETS = {
+    154: {"target": 22, "direction_hint": "l"},
+    156: {"target": 22, "direction_hint": "l"},
+    164: {"target": 22, "direction_hint": "l"},
+    172: {"target": 21, "direction_hint": "l"},
+    177: {"target": 22, "direction_hint": "l"},
+    281: {"target": 22, "direction_hint": "r"},
+    283: {"target": 21, "direction_hint": "u"},
+    284: {"target": 23, "direction_hint": "d"},
+    288: {"target": lambda: 21 if memory.main.get_enemy_current_hp()[1] != 0 else 22, "direction_hint": "u"},
+    298: {"target": lambda: 21 if memory.main.get_enemy_current_hp()[1] != 0 else 22, "direction_hint": "u"},
+    303: {"target": lambda: 21 if memory.main.get_enemy_current_hp()[1] != 0 else 22, "direction_hint": "u"},
+    317: {"target": lambda: 21 if memory.main.get_enemy_current_hp()[1] != 0 else 22, "direction_hint": "l"},
+    335: {"target": 21, "direction_hint": "l"},
+    358: {"target": 21, "direction_hint": "l"},
+    359: {"target": 21, "direction_hint": "l"},
+}
+
+def smart_attack():
+    rule = ENCOUNTER_ATTACK_TARGETS.get(get_encounter_id())
+    if not rule:
+        CurrentPlayer().attack()
+        return
+
+    target = rule["target"]() if callable(rule["target"]) else rule["target"]
+    CurrentPlayer().attack(target_id=target, direction_hint=rule["direction_hint"])
+
+def battle_farm_defer(
+        fayth_cave=True,
+        e_formation=[]) -> bool:
+
+    logger.debug(f"Defer Battle Start: {get_encounter_id()}")
     FFXC.set_neutral()
 
     anima_unlocked = False
@@ -141,54 +230,72 @@ def battle_farm_defer(yuna_attack=True, fayth_cave=True) -> bool:
     if yojimbo_advance and game.state == "Platinum" and game.step < 2:
         # Not unlocked yet.
         yojimbo_advance = False
+
+    screen.await_turn()
+    comrade = decide_comrade_logic()
+    yuna_attack = True
+    if comrade:
+        yuna_attack = False
+    elif game.state == "Nem_Farm" and 3 < game.step < 8:
+        yuna_attack = False
     
     if fayth_cave and memory.main.battle_type() == 2:
-        screen.await_turn()
-        battle.main.flee_all()
-    elif memory.main.get_encounter_id() in [321, 329]:
-        screen.await_turn()
-        battle.main.flee_all()
+        battle.main.flee_all(wrap_up_battle=False)
+    elif get_encounter_id() in [321, 329]:
+        battle.main.flee_all(wrap_up_battle=False)
     else:
+        swap = False
         while memory.main.battle_active():
+            if memory.main.game_over():
+                game_over_recover()
+                return False
             if memory.main.turn_ready():
+                last_next_turn = memory.main.get_next_turn()
+                last_hp = memory.main.get_battle_hp()
+                swap = False
+                comrade_swap_ready, comrade_swap_target = comrade_check_battle(
+                    e_formation,
+                    swap_char=CurrentPlayer().raw_id())
+                logger.info(f"==> {comrade} > {comrade_swap_ready} > {comrade_swap_target}")
                 if fayth_cave and screen.faint_check() in [1, 2]:
-                    battle.main.revive()
+                    if not comrade and not Tidus.active():
+                        battle.main.buddy_swap(Tidus)
+                    else:
+                        battle.main.revive()
                 elif lancet_check() and not Kimahri.active():
                     battle.main.buddy_swap(Kimahri)
+                    swap = True
                 elif lancet_check() and Kimahri.is_turn():
                     lancet_learn()
                 elif Tidus.is_turn():
-                    if memory.main.get_encounter_id() in [154, 156, 164]:
-                        # Confusion is a dumb mechanic in this game.
-                        CurrentPlayer().attack(target_id=22, direction_hint="l")
-                    elif memory.main.get_encounter_id() == 281:
-                        CurrentPlayer().attack(target_id=22, direction_hint="r")
-                    elif memory.main.get_encounter_id() in [283,317]:
-                        CurrentPlayer().attack(target_id=21, direction_hint="u")
-                    elif memory.main.get_encounter_id() == 284:
-                        CurrentPlayer().attack(target_id=23, direction_hint="d")
+                    if comrade and comrade_swap_ready:
+                        logger.warning(f"Swapping for character {comrade_swap_target}")
+                        if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                            logger.manip(f"Could not swap for character {comrade_swap_target}.")
+                            Tidus.attack()
+                            comrade = False
+                        else:
+                            swap = True
+                    elif comrade and comrade_wait_battle():
+                        CurrentPlayer().defend()
                     else:
-                        CurrentPlayer().attack()
+                        smart_attack()
                 elif Yojimbo.is_turn():
                     Yojimbo.pay(1)
+                elif yuna_attack and not Yuna.active():
+                    battle.main.buddy_swap(Yuna)
                 elif Yuna.is_turn():
-                    if yojimbo_advance:
+                    if yojimbo_advance and not comrade:
                         yojimbo_advance = False
                         Yuna.overdrive(aeon_num=5+anima_unlocked)
                     elif yuna_attack:
-                        if memory.main.get_encounter_id() in [154, 156, 164]:
-                            # Confusion is a dumb mechanic in this game.
-                            CurrentPlayer().attack(target_id=22, direction_hint="l")
-                        elif memory.main.get_encounter_id() == 281:
-                            CurrentPlayer().attack(target_id=21, direction_hint="l")
-                        elif memory.main.get_encounter_id() == 283:
-                            CurrentPlayer().attack(target_id=22, direction_hint="d")
-                        elif memory.main.get_encounter_id() == 284:
-                            CurrentPlayer().attack(target_id=22, direction_hint="d")
-                        else:
-                            CurrentPlayer().attack()
+                        smart_attack()
+                    elif comrade:
+                        Yuna.defend()
                     else:
-                        battle.main.escape_one()
+                        CurrentPlayer().defend()
+                elif not comrade and not Tidus.active():
+                    battle.main.buddy_swap(Tidus)
                 elif (
                     game.state == "Nem_Farm" and
                     game.step <= 4 and
@@ -198,150 +305,271 @@ def battle_farm_defer(yuna_attack=True, fayth_cave=True) -> bool:
                     # This makes sure Lulu gets enough levels before Bribe.
                     if not Lulu.active():
                         battle.main.buddy_swap(Lulu)
+                        swap = True
                     else:
                         battle.main.escape_one()
-
+                        comrade = False
                 elif Rikku.is_turn():
                     if memory.main.battle_type() == 2:
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
+                        comrade = False
                     elif not battle.main.check_tidus_ok():
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
-                    elif memory.main.get_encounter_id() in [203,208,212,215,226]:
+                        comrade = False
+                    elif get_encounter_id() in [203,208,212,215,226]:
                         battle.main.steal_new(6)
-                    elif memory.main.get_encounter_id() == 219:
+                    elif get_encounter_id() == 219:
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
+                        comrade = False
                     elif memory.main.get_map() in [137, 138]:
                         # Bikanel is dangerous
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
+                        comrade = False
                     elif memory.main.next_chance_rng_10() % 3 == 1:
                         # More chances for item drops, maybe?
                         battle.main.steal_new(6)
-                        steals = memory.main.rikku_total_steals()
-                        write_big_text(f"Basic battle\n{battles} | {steals}")
-                    # elif steals < 201 and game_vars.platinum():
-                    #     battle.main.steal_new(actor=6)
-                    #     steals = memory.main.rikku_total_steals()
-                    #     write_big_text(f"Basic battle\n{battles} | {steals}")
+                    elif comrade and od_mode_unlocks(6)[2] == 1:
+                        if comrade_swap_ready:
+                            logger.warning(f"Swapping for character {comrade_swap_target}")
+                            if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                                logger.warning(f"Could not swap for character {comrade_swap_target}.")
+                                CurrentPlayer().defend()
+                            else:
+                                swap = True
+                        else:
+                            Rikku.defend()
+                    elif yuna_attack and not Yuna.active():
+                        battle.main.buddy_swap(Yuna)
+                        swap = True
                     else:
                         Rikku.defend()
-                elif Wakka.is_turn() and game_vars.platinum() and game.step >= 8:
-                    Wakka.defend()
+                elif comrade and Wakka.is_turn() and comrade_swap_ready:
+                    logger.warning(f"Swapping for character {comrade_swap_target}")
+                    if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                        logger.warning(f"Could not swap for character {comrade_swap_target}.")
+                        CurrentPlayer().defend()
+                    else:
+                        swap = True
+                elif comrade:
+                    CurrentPlayer().defend()
+                elif Auron.is_turn() or Wakka.is_turn():
+                    if screen.faint_check() == 2:
+                        battle.main.escape_one()
+                    elif screen.faint_check() == 1:
+                        battle.main.revive()
+                    elif not Tidus.is_status_ok():
+                        battle.main.escape_one()
+                    else:
+                        CurrentPlayer().defend()
                 else:
                     battle.main.escape_one()
-    
+                    comrade = False
+                    
+                if not swap and check_for_enemy_turn(last_next_turn, last_hp):
+                    logger.manip("Setting Comrade to False (C)")
+                    comrade = False
+                    # yuna_attack = True
+    logger.info("End Battle: battle_farm_defer")
+    memory.main.wait_frames(6)
+    decide_comrade_logic()
     if memory.main.game_over():
-        while memory.main.get_map() != 23:
-            xbox.tap_b()
-        new_game(gamestate="Nem_Farm")
-        load_game.load_save_num(0)
+        game_over_recover()
         return False
-    else:
-        battles = memory.main.wakka_total_battles()
-        steals = memory.main.rikku_total_steals()
-        write_big_text(f"Basic battle\n{battles} | {steals}")
-        battle.main.wrap_up()
-        nemesis.menu.perform_next_grid()
-        return True
+    battle.main.wrap_up()
+    battles = memory.main.wakka_total_battles()
+    steals = memory.main.rikku_total_steals()
+    return True
 
 @battle.utils.speedup_decorator
 def battle_farm_all(ap_cp_limit: int = 255,
-                    yuna_attack:bool=True,
                     fayth_cave:bool=True,
-                    lulu_xp:bool=False) -> bool:
+                    lulu_xp:bool=False,
+                    e_formation=[]) -> bool:
     # grid_instance = get_grid() # Get the grid instance
     # lulu_levels = not grid_instance.get_node(527).unlocked_by_characters['Lulu']
     battles = memory.main.wakka_total_battles()
     steals = memory.main.rikku_total_steals()
-    write_big_text(f"Basic battle\n{battles} | {steals}")
-    logger.debug(f"Basic Battle Start: {memory.main.get_encounter_id()}")
+    # write_big_text(f"Basic battle ({get_encounter_id()})\n{battles} | {steals}")
+    logger.debug(f"Basic Battle Start: {get_encounter_id()}")
     FFXC.set_neutral()
-    if fayth_cave and memory.main.battle_type() == 2:
-        screen.await_turn()
-        battle.main.flee_all()
-    elif memory.main.get_encounter_id() in [321, 329]:
-        screen.await_turn()
-        battle.main.flee_all()
+    fayth_cave_check = fayth_cave
+    if not fayth_cave_check:
+        if memory.main.get_map() == 56 and Tidus.max_hp() < 1700:
+            fayth_cave_check = True
+
+    screen.await_turn()
+    comrade = decide_comrade_logic()
+    yuna_attack = True
+    if comrade:
+        yuna_attack = False
+    elif game.state == "Nem_Farm" and 3 < game.step < 8:
+        yuna_attack = False
+    
+    if fayth_cave_check and memory.main.battle_type() == 2:
+        battle.main.flee_all(wrap_up_battle=False)
+    elif get_encounter_id() in [321, 329]:
+        battle.main.flee_all(wrap_up_battle=False)
     else:
+        swap = False
         while memory.main.battle_active():
+            if memory.main.game_over():
+                game_over_recover()
+                return False
             if memory.main.turn_ready():
-                if fayth_cave and screen.faint_check() in [1, 2]:
+                last_next_turn = memory.main.get_next_turn()
+                last_hp = memory.main.get_battle_hp()
+                swap = False
+                comrade_swap_ready, comrade_swap_target = comrade_check_battle(
+                    e_formation,
+                    swap_char=CurrentPlayer().raw_id())
+                logger.info(f"==> {comrade} > {comrade_swap_ready} > {comrade_swap_target}")
+                if fayth_cave_check and screen.faint_check() == 2:
+                    battle.main.escape_one()
+                    comrade = False
+                    # if not comrade and not Tidus.active():
+                    #     battle.main.buddy_swap(Tidus)
+                    # else:
+                    #     battle.main.revive()
+                elif fayth_cave_check and screen.faint_check() == 1 and not Tidus.is_turn():
                     battle.main.revive()
                 elif lancet_check() and not Kimahri.active():
                     battle.main.buddy_swap(Kimahri)
+                    swap = True
                 elif lancet_check() and Kimahri.is_turn():
                     lancet_learn()
                 elif Tidus.is_turn():
-                    if memory.main.get_encounter_id() in [154, 156, 164]:
-                        # Confusion is a dumb mechanic in this game.
-                        CurrentPlayer().attack(target_id=22, direction_hint="l")
-                    elif memory.main.get_encounter_id() == 281:
-                        CurrentPlayer().attack(target_id=22, direction_hint="r")
-                    elif memory.main.get_encounter_id() in [283,317]:
-                        CurrentPlayer().attack(target_id=21, direction_hint="u")
-                    elif memory.main.get_encounter_id() == 284:
-                        CurrentPlayer().attack(target_id=23, direction_hint="d")
+                    if comrade and comrade_swap_ready:
+                        logger.warning(f"Swapping for character {comrade_swap_target}")
+                        if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                            logger.warning(f"Could not swap for character {comrade_swap_target}.")
+                            Tidus.attack()
+                            # comrade=False
+                        else:
+                            swap = True
+                    elif comrade and comrade_wait_battle():
+                        CurrentPlayer().defend()
                     else:
-                        CurrentPlayer().attack()
+                        smart_attack()
                 elif lulu_xp and not Lulu.active():
                     battle.main.buddy_swap(Lulu)
                 elif lulu_xp and Lulu.is_turn():
                     Lulu.cast_black_magic_spell_by_name(spell_name="Fire")
                     lulu_xp = False
+                elif yuna_attack and not Yuna.active():
+                    battle.main.buddy_swap(Yuna)
                 elif Yuna.is_turn():
                     if yuna_attack:
-                        if memory.main.get_encounter_id() in [154, 156, 164]:
-                            # Confusion is a dumb mechanic in this game.
-                            CurrentPlayer().attack(target_id=22, direction_hint="l")
-                        elif memory.main.get_encounter_id() == 281:
-                            CurrentPlayer().attack(target_id=21, direction_hint="l")
-                        elif memory.main.get_encounter_id() == 283:
-                            CurrentPlayer().attack(target_id=22, direction_hint="d")
-                        elif memory.main.get_encounter_id() == 284:
-                            CurrentPlayer().attack(target_id=22, direction_hint="d")
-                        else:
-                            CurrentPlayer().attack()
+                        smart_attack()
+                    elif comrade:
+                        Yuna.defend()
                     else:
-                        battle.main.escape_one()
+                        CurrentPlayer().defend()
+                elif not comrade and not Tidus.active():
+                    battle.main.buddy_swap(Tidus)
                 elif Rikku.is_turn():
                     if memory.main.battle_type() == 2:
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
+                        comrade = False
                     elif not battle.main.check_tidus_ok():
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
-                    elif memory.main.get_encounter_id() in [203,208,212,215,226]:
+                        comrade = False
+                    elif get_encounter_id() in [203,208,212,215,226]:
                         battle.main.steal_new(6)
-                    elif memory.main.get_encounter_id() == 219:
+                    elif get_encounter_id() == 219:
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
+                        comrade = False
                     elif memory.main.get_map() in [137, 138]:
                         # Bikanel is dangerous
+                        if rng_track.next_action_escape(character=4):
+                            if memory.main.wakka_total_battles() < 450:
+                                battle.main.buddy_swap(Wakka)
                         battle.main.escape_one()
+                        comrade = False
                     elif memory.main.next_chance_rng_10() % 3 == 1:
                         # More chances for item drops, maybe?
                         battle.main.steal_new(6)
                         steals = memory.main.rikku_total_steals()
-                        write_big_text(f"Basic battle\n{battles} | {steals}")
+                        # write_big_text(f"Basic battle ({get_encounter_id()})\n{battles} | {steals}")
                     # elif steals < 201 and game_vars.platinum():
                     #     battle.main.steal_new(actor=6)
                     #     steals = memory.main.rikku_total_steals()
                     #     write_big_text(f"Basic battle\n{battles} | {steals}")
+                    elif comrade and od_mode_unlocks(6)[2] == 1:
+                        if comrade_swap_ready:
+                            logger.warning(f"Swapping for character {comrade_swap_target}")
+                            if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                                logger.warning(f"Could not swap for character {comrade_swap_target}.")
+                                CurrentPlayer().defend()
+                            else:
+                                swap = True
+                        elif yuna_attack and not Yuna.active():
+                            battle.main.buddy_swap(Yuna)
+                            swap = True
+                        else:
+                            Rikku.defend()
                     else:
                         Rikku.defend()
-                elif Wakka.is_turn() and game_vars.platinum() and game.step >= 8:
-                    Wakka.defend()
+                elif comrade and Wakka.is_turn() and comrade_swap_ready:
+                    logger.warning(f"Swapping for character {comrade_swap_target}")
+                    if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                        logger.warning(f"Could not swap for character {comrade_swap_target}.")
+                        CurrentPlayer().defend()
+                    else:
+                        swap = True
+                elif comrade:
+                    CurrentPlayer().defend()
+                elif not comrade and not Tidus.active():
+                    battle.main.buddy_swap(Tidus)
+                elif Auron.is_turn() or Wakka.is_turn():
+                    if screen.faint_check() == 2:
+                        battle.main.escape_one()
+                    elif screen.faint_check() == 1:
+                        battle.main.revive()
+                    elif not Tidus.is_status_ok():
+                        battle.main.escape_one()
+                    else:
+                        CurrentPlayer().defend()
                 else:
                     battle.main.escape_one()
+                    comrade = False
+
+                if not swap and check_for_enemy_turn(last_next_turn, last_hp):
+                    logger.manip("Setting Comrade to False (A)")
+                    comrade = False
+                    # yuna_attack = True
+                
+    logger.info("End Battle: battle_farm_all")
+    memory.main.wait_frames(6)
+    decide_comrade_logic()
     if memory.main.game_over():
-        while memory.main.get_map() != 23:
-            xbox.tap_b()
-        new_game(gamestate="Nem_Farm")
-        load_game.load_save_num(0)
+        game_over_recover()
         return False
-    else:
-        battles = memory.main.wakka_total_battles()
-        steals = memory.main.rikku_total_steals()
-        write_big_text(f"Basic battle\n{battles} | {steals}")
-        battle.main.wrap_up()
-        nemesis.menu.perform_next_grid()
-        return True
+    battle.main.wrap_up()
+    battles = memory.main.wakka_total_battles()
+    steals = memory.main.rikku_total_steals()
+    # write_big_text(f"Basic battle\n{battles} | {steals}")
+    return True
 
 def zan_ready():
     needed_amount = zanmato_gil_needed()  # Set value
@@ -353,7 +581,7 @@ def zan_ready():
 
 
 def advanced_complete_check():
-    encounter_id = memory.main.get_encounter_id()
+    encounter_id = get_encounter_id()
     arena_array = memory.main.arena_array()
     # Common monsters
     if False:
@@ -463,32 +691,42 @@ def advanced_complete_check():
 
 
 @battle.utils.speedup_decorator
-def advanced_battle_logic() -> bool:
-    write_big_text("advanced_battle_logic function")
+def advanced_battle_logic(e_formation=[]) -> bool:
+    # write_big_text("advanced_battle_logic function")
     battles = memory.main.wakka_total_battles()
     steals = memory.main.rikku_total_steals()
-    write_big_text(f"Advanced battle\n{battles} | {steals}")
-    logger.debug(f"Advanced Battle Start: {memory.main.get_encounter_id()}")
+    # write_big_text(f"Advanced battle ({get_encounter_id()})\n{battles} | {steals}")
+    logger.debug(f"Advanced Battle Start: {get_encounter_id()}")
     logger.debug(f"Ambush flag (2 is bad):{memory.main.battle_type()}")
     while not memory.main.turn_ready():
         pass
     auto_life_used = False
     FFXC.set_neutral()
     rikku_turn = False
-    wakka_turn = False
+    comrade = decide_comrade_logic()
 
 
     if memory.main.battle_type() == 2:
         logger.debug("Ambushed! Escaping!")
-        CurrentPlayer().flee()
-    elif memory.main.get_encounter_id() in [432,433,434,435,436]:  # zaurus battle, just attacks.
+        while not memory.main.battle_wrap_up_active():
+            if memory.main.turn_ready():
+                CurrentPlayer().flee()
+            elif memory.main.game_over():
+                game_over_recover()
+                return False
+        return True
+    elif get_encounter_id() in [432,433,434,435,436]:  # zaurus battle, just attacks.
         while memory.main.battle_active():
             if memory.main.turn_ready():
                 if Tidus.is_turn():
                     CurrentPlayer().attack()
                 else:
                     CurrentPlayer().defend()
-        battle.main.wrap_up()
+        if memory.main.game_over():
+            game_over_recover()
+            return False
+        else:
+            battle.main.wrap_up()
 
     elif advanced_complete_check():
         logger.debug("Complete collecting this monster.")
@@ -499,24 +737,41 @@ def advanced_battle_logic() -> bool:
                 else:
                     CurrentPlayer().defend()
     else:
-        logger.debug(f"Regular battle:{memory.main.get_encounter_id()}")
+        logger.debug(f"Regular battle:{get_encounter_id()}")
         sleep_powder = False
         provoke_used = False
         while memory.main.battle_active():
-            encounter_id = memory.main.get_encounter_id()
+            encounter_id = get_encounter_id()
             if memory.main.turn_ready():
+                last_next_turn = memory.main.get_next_turn()
+                last_hp = memory.main.get_battle_hp()
+                swap = False
+                comrade_swap_ready, comrade_swap_target = comrade_check_battle(
+                    e_formation,
+                    swap_char=CurrentPlayer().raw_id())
+                logger.info(f"==> {comrade} > {comrade_swap_ready} > {comrade_swap_target}")
                 logger.info(f"** ENC: {encounter_id} | {memory.main.get_enemy_current_hp()}")
                 if encounter_id in [442]:
                     # Damned malboros in Omega
                     battle.main.buddy_swap(Yuna)
                     battle.main.aeon_summon(4)
                     CurrentPlayer().attack()
+                    swap = True
                 elif lancet_check() and not Kimahri.active():
                     battle.main.buddy_swap(Kimahri)
+                    swap = True
                 elif lancet_check() and Kimahri.is_turn():
                     lancet_learn()
                 elif Tidus.is_turn():
-                    if (
+                    if comrade and comrade_swap_ready:
+                        logger.warning(f"Swapping for character {comrade_swap_target}")
+                        if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                            logger.warning(f"Could not swap for character {comrade_swap_target}.")
+                            Tidus.attack()
+                            comrade=False
+                        else:
+                            swap = True
+                    elif (
                         encounter_id in [386]
                         and not auto_life_used
                     ):
@@ -524,7 +779,7 @@ def advanced_battle_logic() -> bool:
                             battle.main.auto_life(target=0)
                             auto_life_used = True
                         else:
-                            battle.main.flee_all()
+                            battle.main.flee_all(wrap_up_battle=False)
                     elif (
                         encounter_id in [383,426,430,440,443]
                         and memory.main.get_enemy_current_hp()[0] > 9999
@@ -538,6 +793,8 @@ def advanced_battle_logic() -> bool:
                         CurrentPlayer().flee()
                     else:
                         Tidus.quick_hit()
+                elif not comrade and not Tidus.active():
+                    battle.main.buddy_swap(Tidus)
                 elif Rikku.is_turn():
                     if encounter_id in [377,382,444]:
                         logger.debug(
@@ -557,6 +814,7 @@ def advanced_battle_logic() -> bool:
                             battle.main.use_item_new(item=41)
                         else:
                             CurrentPlayer().defend()
+                        logger.info(f"** ENC: {encounter_id} | {memory.main.get_enemy_current_hp()}")
                     elif encounter_id in [379,430,440]:
                         # Demonolith
                         # Shadow Gem
@@ -576,11 +834,8 @@ def advanced_battle_logic() -> bool:
                         and not rikku_turn
                     ):
                         # Varuna, use dispel on Kimahri
-                        # battle.main.buddy_swap(Kimahri)
-                        # Kimahri.cast_white_magic_spell()  # Dispel
-
-                        # Refactor, now Rikku uses dispel.
-                        battle.main.dispel()  # Dispel
+                        battle.main.buddy_swap(Kimahri)
+                        Kimahri.cast_white_magic_spell_by_name("Dispel")
                         provoke_used = True
                         rikku_turn = True
 
@@ -620,50 +875,61 @@ def advanced_battle_logic() -> bool:
                     elif memory.main.next_chance_rng_10() % 3 == 1:
                         # More chances for item drops, maybe?
                         battle.main.steal_new(6)
-                    elif rikku_turn and game_vars.platinum():
-                        battle.main.buddy_swap(Lulu)
-                        CurrentPlayer().defend()
+                    # elif rikku_turn and game_vars.platinum():
+                    #     battle.main.buddy_swap(Lulu)
+                    #     CurrentPlayer().defend()
+                    elif comrade and od_mode_unlocks(6)[2] == 1 and comrade_swap_ready:
+                        logger.warning(f"Swapping for character {comrade_swap_target}")
+                        if not battle.main.buddy_swap_char(comrade_swap_target, escape_if_fail=False):
+                            logger.warning(f"Could not swap for character {comrade_swap_target}.")
+                            CurrentPlayer().attack()
+                        else:
+                            swap = True
                     else:
                         CurrentPlayer().defend()
                         rikku_turn = True
-                elif Wakka.is_turn():
+                elif Wakka.is_turn() or Auron.is_turn():
                     # if encounter_id in [377,382,430,425,426,431,437]:
                     #     Wakka.defend()
                     # else:
                         # Wakka.attack() # Not working yet.
                     if Tidus.hp() < 1200 and memory.main.get_item_slot(20) == 255:
                         battle.main.escape_one()
-                    elif wakka_turn and game_vars.platinum():
-                        battle.main.buddy_swap(Yuna)
-                        CurrentPlayer().defend()
+                    elif not Tidus.is_status_ok():
+                        battle.main.escape_one()
+                    # elif wakka_turn and game_vars.platinum():
+                    #     battle.main.buddy_swap(Yuna)
+                    #     CurrentPlayer().defend()
                     else:
-                        Wakka.defend()
-                        wakka_turn = True
+                        CurrentPlayer().defend()
                     
-                elif not Tidus.active():
-                    battle.main.buddy_swap(Tidus)
+                elif comrade:
+                    CurrentPlayer().defend()
                 elif not Rikku.active() and not rikku_turn:
                     battle.main.buddy_swap(Rikku)
+                    swap = True
                 else:
                     battle.main.escape_one()
+
+                if not swap and check_for_enemy_turn(last_next_turn, last_hp):
+                    logger.manip("Setting Comrade to False (G)")
+                    comrade = False
+    logger.info("End Battle: advanced_battle_logic")
     if memory.main.game_over():
         write_big_text("")
-        while memory.main.get_map() != 23:
-            xbox.tap_b()
-        new_game(gamestate="Nem_Farm")
-        load_game.load_save_num(0)
+        game_over_recover()
         return False
     else:
         battles = memory.main.wakka_total_battles()
         steals = memory.main.rikku_total_steals()
-        write_big_text(f"Advanced battle\n{battles} | {steals}")
+        # write_big_text(f"Advanced battle\n{battles} | {steals}")
         battle.main.wrap_up()
         return True
 
 def lancet_check():
     if not game_vars.platinum():
         return False
-    enc_id = memory.main.get_encounter_id()
+    enc_id = get_encounter_id()
     if enc_id in [64,65,66,84,87] and not Kimahri.is_overdrive_learned('self-destruct'):
         return True
     if enc_id in [358] and not Kimahri.is_overdrive_learned('fire breath'):
@@ -684,11 +950,12 @@ def lancet_check():
 
 def lancet_learn():
     memory.main.kim_od_unlocks()
-    enc_id = memory.main.get_encounter_id()
+    enc_id = get_encounter_id()
     if enc_id in [65,84,127]:
         battle.main.lancet_target(target=21)
     else:
         battle.main.lancet_target(target=20)
+    game_over_recover()
     memory.main.kim_od_unlocks()
 
 def transition():
@@ -725,20 +992,7 @@ def kilika_shop():
         pass
     return_to_airship()
     memory.main.await_control()
-    if game_vars.platinum():
-        rin_equip_dump(buy_weapon=True)
-        menu.add_ability(
-            owner=6,
-            equipment_type=0,
-            ability_array=[0x8064, 255, 255, 255],
-            ability_index=0x8001,
-            slot_count=4,
-            navigate_to_equip_menu=True,
-            full_menu_close=True,
-        )
-    else:
-        rin_equip_dump()
-    Macalania_pass(approach="wantz", wantz_purchase=1)
+    rin_equip_dump()
     navigate_to_airship_destination("Kilika")
     while not pathing.set_movement([-25, -246]):
         pass
@@ -760,14 +1014,14 @@ def kilika_shop():
     memory.main.wait_frames(60)
     xbox.tap_down()
     xbox.tap_down()
-    if game_vars.platinum():
-        get_equipment(equip=True)  # Weapon for Wakka
+    # if game_vars.platinum():
+    #     get_equipment(equip=True)  # Weapon for Wakka
     xbox.tap_down()
     xbox.tap_down()
     xbox.tap_down()
     xbox.tap_down()
-    if game_vars.nemesis():
-        get_equipment(equip=True)  # Weapon for Rikku
+    # if game_vars.nemesis():
+    #     get_equipment(equip=True)  # Weapon for Rikku
     xbox.tap_down()
     #get_equipment(equip=True)  # Armor for Tidus
     xbox.tap_down()
@@ -777,21 +1031,21 @@ def kilika_shop():
     xbox.tap_down()
     xbox.tap_down()
     xbox.tap_down()
-    get_equipment(equip=True)  # Armor for Wakka
+    get_equipment(equip=True)  # Armor for Auron
     xbox.tap_down()
     get_equipment(equip=True)  # Armor for Rikku
 
     memory.main.close_menu()
-    if game_vars.nemesis():
-        menu.add_ability(
-            owner=6,
-            equipment_type=0,
-            ability_array=[0x800B, 0x8000, 255, 255],
-            ability_index=0x8001,
-            slot_count=4,
-            navigate_to_equip_menu=True,
-            full_menu_close=True,
-        )
+    # if game_vars.nemesis():
+    #     menu.add_ability(
+    #         owner=6,
+    #         equipment_type=0,
+    #         ability_array=[0x800B, 0x8000, 255, 255],
+    #         ability_index=0x8001,
+    #         slot_count=4,
+    #         navigate_to_equip_menu=True,
+    #         full_menu_close=True,
+    #     )
     menu.add_ability(
         owner=0,
         equipment_type=1,
@@ -801,13 +1055,14 @@ def kilika_shop():
         navigate_to_equip_menu=True,
         full_menu_close=True,
     )
+    if game_vars.ne_armor() != 0:
+        menu.equip_armor(character=0, ability=0x8056)  # Auto-haste
 
     while not pathing.set_movement([-91, -199]):
         pass
     while not pathing.set_movement([-47, -209]):
         pass
     write_custom_message(f"Nemesis stage 2 farm\nOD > AP for Tidus\n{game.state} {game.step}")
-    split_timer()
 
 
 def kilika_money():
@@ -855,7 +1110,7 @@ def kilika_money():
     while not pathing.set_movement([-25, -246]):
         pass
     return_to_airship()
-    split_timer()
+    
     # check_plat_extras()
 
 
@@ -898,7 +1153,7 @@ def od_to_ap():  # Calm Lands purchases
     xbox.menu_right()
     xbox.menu_b()
     logger.debug("Should now be attempting to sell items.")
-    menu.sell_all()
+    menu.sell_all(protect_fresh_equipment=True)
     xbox.menu_a()
     memory.main.wait_frames(30)
     xbox.tap_a()
@@ -923,7 +1178,7 @@ def od_to_ap():  # Calm Lands purchases
     )
     write_big_text("OD to AP (equip)")
     menu.equip_weapon(character=0, ability=0x8011)
-    game_vars.plat_triple_ap_update(0)
+    # game_vars.plat_triple_ap_update(0)
     xbox.tap_up()
     xbox.tap_up()
     xbox.tap_up()
@@ -935,24 +1190,27 @@ def od_to_ap():  # Calm Lands purchases
     FFXC.set_movement(-1, 0)
     memory.main.wait_frames(45)
     return_to_airship()
+    
     write_big_text("OD to AP (done)")
-    write_custom_message(f"Nemesis stage 3 farm\nAuto-Phoenix Wakka & Yuna\n{game.state} {game.step}")
-    split_timer()
+    write_custom_message(f"Nemesis stage 3 farm\nAuto-Phoenix multiple chars\n{game.state} {game.step}")
     check_plat_extras()
     write_big_text("")
 
 
 def farm_feathers():
-    write_big_text("Stealing Chocobo Feathers")
+    count = memory.main.get_item_count(54)
+    write_big_text(f"Stealing Chocobo Feathers: {count}")
     nemesis.arena_select.arena_menu_select(1)
     nemesis.arena_select.start_fight(area_index=7, monster_index=5)
     memory.main.wait_frames(1)
     wait_counter = 0
+    steal_complete = False
     while memory.main.battle_active():
         if memory.main.turn_ready():
             if Rikku.is_turn():
                 battle.main.steal()
-            elif Tidus.is_turn():
+                steal_complete = True
+            elif Tidus.is_turn() and steal_complete:
                 CurrentPlayer().flee()
             else:
                 CurrentPlayer().defend()
@@ -960,6 +1218,8 @@ def farm_feathers():
         #if wait_counter % 10 == 0:
         #    logger.debug(f"Waiting for next turn: {wait_counter}")
     logger.debug("Battle is complete.")
+    count = memory.main.get_item_count(54)
+    write_big_text(f"Stealing Chocobo Feathers: {count}")
 
     battle.main.wrap_up()
     logger.debug("Now back in control.")
@@ -990,6 +1250,24 @@ def auto_phoenix():  # Calm Lands items
             "Sleeping powder count: "
             + f"{memory.main.get_item_count_slot(memory.main.get_item_slot(37))}"
         )
+    # if game_vars.nemesis():
+    while memory.main.get_item_count(27) < 16:
+        # Bomb cores for Fire Proof
+        arena_npc()
+        nemesis.arena_select.arena_menu_select(1)
+        nemesis.arena_select.start_fight(area_index=2, monster_index=6)
+        battle.main.bribe_battle(spare_change_value=22000)
+        nemesis.arena_select.arena_menu_select(4)
+        memory.main.update_formation(Tidus, Wakka, Rikku)
+
+    while memory.main.get_item_count(21) < 8:
+        # Healing Water, for Alchemy
+        arena_npc()
+        nemesis.arena_select.arena_menu_select(1)
+        nemesis.arena_select.start_fight(area_index=8, monster_index=4)
+        battle.main.bribe_battle(spare_change_value=120000)
+        nemesis.arena_select.arena_menu_select(4)
+        memory.main.update_formation(Tidus, Wakka, Rikku)
 
     arena_npc()
     while memory.main.get_item_count_slot(memory.main.get_item_slot(7)) != 99:
@@ -1000,7 +1278,7 @@ def auto_phoenix():  # Calm Lands items
     memory.main.wait_frames(90)
     xbox.tap_right()
     xbox.menu_b()  # Sell
-    menu.sell_all()
+    menu.sell_all(protect_fresh_equipment=True)
     memory.main.wait_frames(3)
     xbox.tap_a()
     memory.main.wait_frames(90)
@@ -1011,116 +1289,18 @@ def auto_phoenix():  # Calm Lands items
     menu.auto_sort_equipment()  # This to make sure equipment is in the right place
     if game_vars.platinum():
         stock_return_sphere()
-    menu.add_ability(
-        owner=4,
-        equipment_type=1,
-        ability_array=[0x8072, 255, 255, 255],
-        ability_index=0x800A,
-        slot_count=4,
-        navigate_to_equip_menu=True,
-        exit_out_of_current_weapon=True,
-        close_menu=True,
-        full_menu_close=False,
-    )
 
-    memory.main.wait_frames(30)
-    init_array = memory.main.check_ability(ability=0x8002)
-    logger.debug(f"Initiative weapons: {init_array}")
-    if init_array[4]:
-        menu.add_ability(
-            owner=0,
-            equipment_type=1,
-            ability_array=[32854, 255, 255, 255],
-            ability_index=0x800A,
-            slot_count=4,
-            navigate_to_equip_menu=True,
-            exit_out_of_current_weapon=True,
-            close_menu=True,
-            full_menu_close=False,
-        )
-        menu.equip_weapon(character=4, ability=0x8002)  # Initiative
-        memory.main.close_menu()
-    else:
-        menu.add_ability(
-            owner=0,
-            equipment_type=1,
-            ability_array=[32854, 255, 255, 255],
-            ability_index=0x800A,
-            slot_count=4,
-            navigate_to_equip_menu=True,
-            exit_out_of_current_weapon=True,
-            close_menu=True,
-            full_menu_close=True,
-        )
-        memory.main.close_menu()
-        feather_slot = memory.main.get_item_slot(item_num=54)
-        if feather_slot == 255 or memory.main.get_item_count_slot(feather_slot) < 6:
-            while (
-                feather_slot == 255 or memory.main.get_item_count_slot(feather_slot) < 6
-            ):
-                if memory.main.get_item_count_slot(memory.main.get_item_slot(6)) < 90:
-                    restock_downs()
-                    nemesis.arena_select.arena_menu_select(4)
-                else:
-                    arena_npc()
-
-                farm_feathers()
-                feather_slot = memory.main.get_item_slot(item_num=54)
-                nemesis.arena_select.arena_menu_select(4)
-                nemesis.menu.perform_next_grid()
-        
-        nem_path = True
-        if game_vars.platinum():
-            menu.add_ability(
-                owner=4,
-                equipment_type=0,
-                ability_array=[0x800B, 0x8000, 255, 255],
-                ability_index=0x8001,
-                slot_count=4,
-                navigate_to_equip_menu=True,
-                exit_out_of_current_weapon=False,
-                close_menu=False,
-                full_menu_close=False,
-            )
-            menu.add_ability(
-                owner=4,
-                equipment_type=0,
-                ability_array=[0x800B, 0x8000, 0x8001, 255],
-                ability_index=0x8011,
-                slot_count=4,
-                navigate_to_equip_menu=True,
-                exit_out_of_current_weapon=True,
-                close_menu=False,
-                full_menu_close=False,
-            )
-            rikku_array = [0x8064, 0x8001, 255, 255]
-            nem_path = False
+    while (
+        memory.main.get_item_count(54) < 6
+    ):
+        if memory.main.get_item_count(6) < 40:
+            restock_downs()
+            nemesis.arena_select.arena_menu_select(4)
         else:
-            rikku_array = [0x800B, 0x8000, 0x8001, 255]
-        menu.add_ability(
-            owner=6,
-            equipment_type=0,
-            ability_array=rikku_array,
-            ability_index=0x8002,
-            slot_count=4,
-            navigate_to_equip_menu=nem_path,
-            exit_out_of_current_weapon=nem_path,
-            close_menu=nem_path,
-            full_menu_close=nem_path,
-        )
-        if game_vars.platinum():
-            menu.add_ability(
-                owner=6,
-                equipment_type=0,
-                ability_array=[0x8064, 0x8001, 0x8002, 255],
-                ability_index=0x8011,
-                slot_count=4,
-                navigate_to_equip_menu=False,
-                exit_out_of_current_weapon=True,
-                close_menu=True,
-                full_menu_close=True,
-            )
-        nemesis.arena_select.od_check()
+            arena_npc()
+
+        farm_feathers()
+        nemesis.arena_select.arena_menu_select(4)
 
     FFXC.set_movement(-1, 0)
     memory.main.wait_frames(15)
@@ -1130,13 +1310,133 @@ def auto_phoenix():  # Calm Lands items
     memory.main.update_formation(Tidus, Wakka, Rikku)
     return_to_airship()
 
-    menu.equip_armor(character=4, ability=0x800A)  # Auto-Phoenix
-    #menu.equip_armor(character=6, ability=0x800A)  # Auto-Phoenix
-    if game_vars.ne_armor() not in [0, 4, 6]:
-        menu.equip_armor(character=game_vars.ne_armor(), ability=99)  # Unequip
+    # Here is where we should buy and customize our final weapons for Wakka & Rikku.
+    Macalania_pass(approach="wantz", wantz_purchase=1)
+
+    menu.add_ability(
+        owner=2,
+        equipment_type=1,
+        ability_array=[0x8072, 255, 255, 255],
+        ability_index=0x800A,
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=True,
+        close_menu=True,
+        full_menu_close=False,
+    )
+    menu.add_ability(
+        owner=6,  # Rikku armor with the extra auto-phoenix.
+        equipment_type=1,
+        ability_array=[32882, 255, 255, 255],
+        ability_index=32778,
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=True,
+        close_menu=True,
+        full_menu_close=False,
+    )
+    # menu.add_ability(
+    #     owner=4,  # Wakka armor auto-phoenix.
+    #     equipment_type=1,
+    #     ability_array=[32882, 255, 255, 255],
+    #     ability_index=32778,
+    #     slot_count=4,
+    #     navigate_to_equip_menu=True,
+    #     exit_out_of_current_weapon=False,
+    #     close_menu=True,
+    #     full_menu_close=False,
+    # )
+    menu.add_ability(
+        owner=2,
+        equipment_type=0,
+        ability_array=[255, 255, 255, 255],
+        ability_index=0x8002,  # Initiative
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=False,
+        full_menu_close=False,
+    )
+    menu.add_ability(
+        owner=2,
+        equipment_type=0,
+        ability_array=[0x8002, 255, 255, 255],
+        ability_index=0x8007,  # Alchemy
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=False
+    )
+    menu.add_ability(
+        owner=2,
+        equipment_type=0,
+        ability_array=[0x8002, 0x8007, 255, 255],
+        ability_index=0x8011,  # ODAP
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=True,
+        full_menu_close=False
+    )
+
+    # Rikku weapon
+    menu.add_ability(
+        owner=6,
+        equipment_type=0,
+        ability_array=[255, 255, 255, 255],
+        ability_index=0x8001,  # First Strike
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=False,
+    )
+    menu.add_ability(
+        owner=6,
+        equipment_type=0,
+        ability_array=[0x8001, 255, 255, 255],
+        ability_index=0x8007,  # Alchemy
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=False,
+    )
+    menu.add_ability(
+        owner=6,
+        equipment_type=0,
+        ability_array=[0x8001, 0x8007, 255, 255],
+        ability_index=0x8011,  # ODAP
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=True,
+        full_menu_close=True
+    )
+    menu.add_ability(
+        owner=0,
+        equipment_type=1,
+        ability_array=[255, 255, 255, 255],
+        ability_index=32854,  # Add auto-haste!
+        slot_count=4,
+        navigate_to_equip_menu=True,
+        exit_out_of_current_weapon=False
+    )
+    menu.add_ability(
+        owner=0,
+        equipment_type=1,
+        ability_array=[0x8056, 255, 255, 255],
+        ability_index=0x800A,
+        slot_count=4,
+        navigate_to_equip_menu=False,
+        exit_out_of_current_weapon=True,
+        close_menu=True,
+        full_menu_close=True,
+    )
+    if not memory.equipment.equipped_weapon_has_ability(0x8002):
+        menu.equip_weapon(character=2, ability=0x8002)  # Initiative
+    
+    nemesis.arena_select.od_check()
+
+    for i in range(7):
+        if i == game_vars.ne_armor():
+            menu.equip_armor(character=i, ability=0x801D)
+        else:
+            menu.equip_best_armor(character=i)
     memory.main.close_menu()
     write_custom_message(f"Nemesis stage 4 farm\nThree Stars for One MP weap\nStam Tonics for gil manip\n{game.state} {game.step}")
-    split_timer()
     check_plat_extras()
 
 
@@ -1217,8 +1517,11 @@ def quick_levels(force_levels: int = 26, mon="cactuar"):
     #if force_levels > game_vars.nem_checkpoint_ap():
         # Set overdrive mode
     menu.tidus_slayer(od_pos=0)
-    menu.equip_armor(character=0, ability=0x800A)  # Auto-Phoenix Tidus
-    menu.equip_armor(character=4, ability=0x800A)  # Auto-Phoenix Wakka
+    menu.equip_best_armor(character=0)
+    menu.equip_best_armor(character=4)
+    menu.equip_best_armor(character=2)
+    # menu.equip_armor(character=0, ability=0x800A)  # Auto-Phoenix Tidus
+    # menu.equip_armor(character=4, ability=0x800A)  # Auto-Phoenix Wakka
 
     # Finish leveling before we make a 1mp weapon
     if force_levels > game_vars.nem_checkpoint_ap():
@@ -1231,7 +1534,11 @@ def quick_levels(force_levels: int = 26, mon="cactuar"):
                 ):
                     memory.main.update_formation(Tidus, Rikku, Wakka)
                     lv4_bribe()
-            memory.main.update_formation(Tidus, Rikku, Wakka)
+            
+            if game_vars.platinum():
+                memory.main.update_formation(Tidus, Rikku, Auron)
+            else:
+                memory.main.update_formation(Tidus, Rikku, Wakka)
             arena_npc()
             logger.debug("Generating levels quickly.")
             nemesis.arena_select.arena_menu_select(1)
@@ -1288,6 +1595,26 @@ def one_mp_weapon(force_levels: int = 27):  # One MP cost
         pass
     menu.auto_sort_equipment()  # This to make sure equipment is in the right place
     memory.main.close_menu()
+    # menu.add_ability(
+    #     owner=6,
+    #     equipment_type=0,
+    #     ability_array=[0x8001, 0x8007, 0x8011, 255],
+    #     ability_index=0x800F,  # Triple OD
+    #     slot_count=4,
+    #     navigate_to_equip_menu=True,
+    #     exit_out_of_current_weapon=True,
+    #     full_menu_close=True,
+    # )
+    # menu.add_ability(
+    #     owner=4,
+    #     equipment_type=0,
+    #     ability_array=[0x8002, 0x8007, 0x8011, 255],
+    #     ability_index=0x800F,  # Triple OD
+    #     slot_count=4,
+    #     navigate_to_equip_menu=True,
+    #     exit_out_of_current_weapon=True,
+    #     full_menu_close=False,
+    # )
     menu.add_ability(
         owner=0,
         equipment_type=0,
@@ -1318,11 +1645,9 @@ def one_mp_weapon(force_levels: int = 27):  # One MP cost
     #memory.main.wait_frames(15)
     #FFXC.set_neutral()
     return_to_airship()
+    nemesis.menu.kimahri_dispel()
     nemesis.menu.rikku_all()
-    # nemesis.menu.rikku_flee()
-    # nemesis.menu.rikku_provoke()
     write_custom_message(f"Nemesis stage 5 farm\nTen of every monster\n{game.state} {game.step}")
-    split_timer()
     # check_plat_extras()
     
 
@@ -1397,7 +1722,7 @@ def kilika_gil_farm(armor_buys: int):
     memory.main.wait_frames(60)
     xbox.tap_right()
     xbox.tap_b()  # Sell equipment
-    menu.sell_all()
+    menu.sell_all(protect_fresh_equipment=True)
     memory.main.wait_frames(10)
     memory.main.close_menu()
     while not pathing.set_movement([-102, -176]):
@@ -1460,28 +1785,30 @@ def final_armor():
     nemesis.arena_select.arena_menu_select(4)
     menu.auto_sort_equipment()
     
-    armor_handles = memory.main.armor_array_character(0)
+    armor_handles = memory.equipment.armor_array_character(0)
     logger.debug("====== ARMOR CHECK ======")
     for i in range(len(armor_handles)):
         logger.debug(armor_handles[i].abilities())
     logger.debug("====== ARMOR CHECK ======")
-    
+
+    # MP plus 30
     menu.add_ability(
         owner=0,
         equipment_type=1,
-        ability_array=[32854, 32778, 255, 255],
-        ability_index=32889,
+        ability_array=[0x807A, 0x800D, 255, 255],
+        ability_index=0x8079,
         slot_count=4,
         navigate_to_equip_menu=True,
         exit_out_of_current_weapon=False,
         close_menu=False,
         full_menu_close=False,
     )
+    # Ribbon
     menu.add_ability(
         owner=0,
         equipment_type=1,
-        ability_array=[32854, 32778, 32889, 255],
-        ability_index=32896,
+        ability_array=[0x807A, 0x800D, 0x8079, 255],
+        ability_index=0x8080,
         slot_count=4,
         navigate_to_equip_menu=False,
         exit_out_of_current_weapon=True,
@@ -1490,21 +1817,34 @@ def final_armor():
     )
     
     try:
-        menu.add_ability(
-            owner=6,  # Rikku armor with the extra auto-phoenix.
-            equipment_type=1,
-            ability_array=[32882, 255, 255, 255],
-            ability_index=32778,
-            slot_count=4,
-            navigate_to_equip_menu=True,
-            exit_out_of_current_weapon=False,
-            close_menu=True,
-            full_menu_close=False,
-        )
+        if game_vars.nemesis():
+            menu.add_ability(
+                owner=6,  # Rikku nulblaze
+                equipment_type=1,
+                ability_array=[32882, 32778, 255, 255],
+                ability_index=32800,
+                slot_count=4,
+                navigate_to_equip_menu=True,
+                exit_out_of_current_weapon=True,
+                close_menu=True,
+                full_menu_close=False,
+            )
+            menu.add_ability(
+                owner=1,  # Yuna nulblaze maybe
+                equipment_type=1,
+                ability_array=[32882, 32778, 255, 255],
+                ability_index=32800,
+                slot_count=4,
+                navigate_to_equip_menu=True,
+                exit_out_of_current_weapon=True,
+                close_menu=True,
+                full_menu_close=True,
+            )
     except:
         memory.main.close_menu()
-    
-    menu.equip_armor(character=0, ability=32896,full_menu_close=False)  # Auto-Haste
+
+    menu.equip_best_armor(character=game_vars.ne_armor())
+    # menu.equip_armor(character=0, ability=32896,full_menu_close=False)  # Auto-Haste
     menu.equip_weapon(character=0, ability=32772,full_menu_close=False)  # Evade & Counter (Caldabolg)
     memory.main.update_formation(Tidus, Yuna, Wakka, full_menu_close=False)
     # nemesis.menu.yuna_use_command()
@@ -1605,39 +1945,6 @@ def yojimbo_dialog():
     return success
 
 
-def yojimbo_dialog_old():
-    logger.debug("Clicking until dialog box")
-    while memory.main.diag_progress_flag():
-        xbox.tap_b()
-        if memory.main.user_control():
-            logger.warning("Break Yoj Dialog (A)")
-            return False
-    logger.debug("Dialog box online.")
-    memory.main.wait_frames(60)
-    xbox.tap_up()
-    xbox.tap_b()
-    memory.main.click_to_diag_progress(5)
-    memory.main.wait_frames(12)
-    xbox.tap_left()
-    xbox.tap_up()
-    xbox.tap_up()
-    xbox.tap_up()
-    xbox.tap_up()
-    xbox.tap_up()
-    xbox.tap_left()
-    xbox.tap_up()
-    xbox.tap_up()
-    xbox.tap_b()
-    memory.main.wait_frames(12)  # Eff it, just pay the man!
-    memory.main.wait_frames(112)  # Eff it, just pay the man!
-    game_vars.set_yojimbo_unlocked()
-    logger.debug("Fayth accepts the contract.")
-    xbox.name_aeon("Yojimbo")
-    logger.debug("Naming complete.")
-    logger.warning("Return Yoj Dialog (B)")
-    return True
-
-
 def yojimbo():
     return stolen_fayth_cave()
     write_big_text("Getting Yojimbo")
@@ -1735,6 +2042,8 @@ def besaid_farm(cap_num: int = 1):
             ):
                 checkpoint -= 2
                 logger.debug(f"Checkpoint {checkpoint}")
+                if is_ne_equipped():
+                    menu.remove_all_nea()
 
             elif checkpoint == 1:
                 memory.main.click_to_event_temple(4)
@@ -1756,13 +2065,22 @@ def besaid_farm(cap_num: int = 1):
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                if cap_num == 10:
-                    battle_farm_all(yuna_attack=False)
+                battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    game_over_recover()
+                    checkpoint = 0
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
                 else:
-                    battle_farm_all()
-                memory.main.arena_farm_check(
-                    zone="besaid", end_goal=cap_num, report=True
-                )
+                    FFXC.set_confirm()
+                    memory.main.arena_farm_check(
+                        zone="besaid", end_goal=cap_num, report=True
+                    )
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
+                farm_set_formation()
             #elif memory.main.menu_open() or memory.main.diag_skip_possible():
             #    xbox.tap_b()
     check_plat_extras()
@@ -1773,7 +2091,10 @@ def kilika_farm(cap_num: int = 1, checkpoint: int = 0):
     if memory.main.get_map() == 374:
         navigate_to_airship_destination("Kilika")
     if cap_num == 1:
-        memory.main.update_formation(Tidus, Yuna, Lulu)
+        memory.main.update_formation(Tidus, Yuna, Auron)
+    else:
+        farm_set_formation()
+    memory.equipment.all_equipment()
     menu.remove_all_nea()
 
     while memory.main.get_map() not in [194, 374]:
@@ -1791,6 +2112,8 @@ def kilika_farm(cap_num: int = 1, checkpoint: int = 0):
                 ):
                     checkpoint -= 2
                     logger.debug(f"Checkpoint {checkpoint}")
+                    if is_ne_equipped():
+                        menu.remove_all_nea()
                 else:
                     return_to_airship()
                     check_plat_extras()
@@ -1815,13 +2138,22 @@ def kilika_farm(cap_num: int = 1, checkpoint: int = 0):
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                if cap_num == 10:
-                    battle_farm_all(yuna_attack=False)
+                battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    game_over_recover()
+                    checkpoint = 0
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
                 else:
-                    battle_farm_all()
-                memory.main.arena_farm_check(
-                    zone="kilika", end_goal=cap_num, report=True
-                )
+                    FFXC.set_confirm()
+                    memory.main.arena_farm_check(
+                        zone="kilika", end_goal=cap_num, report=True
+                    )
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
+                farm_set_formation()
             #elif memory.main.menu_open() or memory.main.diag_skip_possible():
             #    xbox.tap_b()
     check_plat_extras()
@@ -1918,24 +2250,28 @@ def miihen_next(end_goal: int):
         return 2
     return 1
 
+def is_ne_equipped():
+    memory.equipment.refresh_equipment()
+    for i in range(7):
+        if memory.equipment.equipped_armor_has_ability(char_num=i):
+            return True
+    return False
 
 def miihen_farm(cap_num: int = 1):
     write_big_text("Miihen farm")
     navigate_to_airship_destination("Mi'ihen Highroad")
     menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-    ne_armor = True
     pref_area = miihen_next(end_goal=cap_num)
     logger.debug(f"Next area: {pref_area}")
-    memory.main.update_formation(Tidus, Wakka, Rikku)
+    farm_set_formation()
 
     checkpoint = 0
     last_cp = checkpoint
     while memory.main.get_map() not in [194, 374]:
-        ne_armor = memory.main.equipped_armor_has_ability(char_num=game_vars.ne_armor())
 
         # Checkpoint notify
         if last_cp != checkpoint:
-            logger.debug(f"Checkpoint {checkpoint} | NE armor: {ne_armor}")
+            logger.debug(f"miihen_farm Checkpoint {checkpoint}")
             last_cp = checkpoint
         if memory.main.user_control():
             if checkpoint == 92:
@@ -1950,8 +2286,13 @@ def miihen_farm(cap_num: int = 1):
             if checkpoint == 8:
                 memory.main.click_to_event_temple(0)
                 checkpoint += 1
-            elif checkpoint == 18 and memory.main.get_map() == 116:
+            if checkpoint in [62,63,64] and pref_area == 4:
+                checkpoint = 301
+            if checkpoint >= 300 and pref_area == 4 and is_ne_equipped():
+                menu.remove_all_nea()
+            if checkpoint == 18 and memory.main.get_map() == 116:
                 checkpoint += 1
+                
             # Map between Miihen and MRR
             elif checkpoint in [31, 42, 72] and memory.main.get_map() == 59:
                 checkpoint += 1
@@ -1975,24 +2316,25 @@ def miihen_farm(cap_num: int = 1):
                     check_plat_extras()
 
             # Farming logic
-            elif checkpoint == 28 and pref_area == 1 and ne_armor:
-                menu.remove_all_nea()
+            elif checkpoint == 28 and pref_area == 1 and is_ne_equipped():
+                if is_ne_equipped():
+                    menu.remove_all_nea()
                 miihen_next(end_goal=cap_num)
                 logger.debug(f"Next area: {pref_area}")
-                ne_armor = False
             elif checkpoint in [31, 80] and pref_area == 1:  # Farm in area 1
+                if is_ne_equipped():
+                    menu.remove_all_nea()
                 checkpoint = 29
             elif checkpoint == 42 and pref_area == 2:  # Farm in area 2
-                logger.warning(ne_armor)
-                if ne_armor:
+                if is_ne_equipped():
                     menu.remove_all_nea()
                 checkpoint = 40
             elif checkpoint in [53, 60, 66] and pref_area == 3:  # Farm in area 3
-                if ne_armor:
+                if is_ne_equipped():
                     menu.remove_all_nea()
                 checkpoint -= 2
-            elif checkpoint == 63 and pref_area == 4:  # Farm in area 4
-                if ne_armor:
+            elif checkpoint >= 300 and pref_area == 4:  # Farm in area 4
+                if is_ne_equipped():
                     menu.remove_all_nea()
                 checkpoint -= 2
             elif checkpoint == 33 and pref_area >= 3:  # Skip from zone 1 to zone >= 3
@@ -2005,41 +2347,34 @@ def miihen_farm(cap_num: int = 1):
                 checkpoint = 46
             elif checkpoint == 67 and pref_area >= 4:
                 checkpoint = 59
-            elif checkpoint in [48, 53] and pref_area >= 4 and not ne_armor:
+            elif checkpoint in [48, 53] and pref_area >= 4 and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
             elif checkpoint == 47 and pref_area == 1:
                 checkpoint = 74
-            elif checkpoint == 59 and pref_area in [4, 5] and ne_armor:
+            elif checkpoint == 59 and pref_area in [4, 5] and is_ne_equipped():
                 menu.remove_all_nea()
                 miihen_next(end_goal=cap_num)
                 logger.debug(f"Next area: {pref_area}")
-                ne_armor = False
-            elif checkpoint in [63, 64] and pref_area in [1, 2] and not ne_armor:
+            elif checkpoint in [63, 64] and pref_area in [1, 2] and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif checkpoint in [32, 42, 73] and pref_area in [1, 2, 3] and ne_armor:
+            elif checkpoint in [32, 42, 73] and pref_area in [1, 2, 3] and is_ne_equipped():
                 menu.remove_all_nea()
                 miihen_next(end_goal=cap_num)
                 logger.debug(f"Next area: {pref_area}")
-                ne_armor = False
-            elif checkpoint == 151 and not ne_armor:
+            elif checkpoint == 151 and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif checkpoint == 69 and pref_area != 3 and not ne_armor:
+            elif checkpoint == 69 and pref_area != 3 and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
 
             # Garuda late farming logic
             elif checkpoint in [61, 62, 63] and pref_area >= 5:
                 checkpoint = 100
             elif checkpoint == 146 and pref_area == 5:
                 checkpoint -= 2
-                if ne_armor:
+                if is_ne_equipped():
                     menu.remove_all_nea()
                     miihen_next(end_goal=cap_num)
                     logger.debug(f"Next area: {pref_area}")
-                    ne_armor = False
             elif checkpoint in [104, 146, 158]:
                 FFXC.set_neutral()
                 memory.main.click_to_event()
@@ -2048,44 +2383,54 @@ def miihen_farm(cap_num: int = 1):
                 checkpoint > 99
                 and checkpoint < 144
                 and pref_area in [6, 8, 9]
-                and not ne_armor
+                and not is_ne_equipped()
             ):
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif checkpoint > 99 and checkpoint >= 144 and pref_area == 6 and ne_armor:
+            elif checkpoint > 99 and checkpoint >= 144 and pref_area == 6 and is_ne_equipped():
                 menu.remove_all_nea()
                 miihen_next(end_goal=cap_num)
                 logger.debug(f"Next area: {pref_area}")
-                ne_armor = False
             elif checkpoint == 150 and pref_area == 6:
                 checkpoint -= 2
-                if ne_armor:
+                if is_ne_equipped():
                     menu.remove_all_nea()
                     miihen_next(end_goal=cap_num)
                     logger.debug(f"Next area: {pref_area}")
-                    ne_armor = False
 
             elif checkpoint in [148, 149, 150] and pref_area == 5:
                 checkpoint = 90
 
             elif pathing.set_movement(MiihenFarm.execute(checkpoint)) is True:
                 checkpoint += 1
+                if checkpoint == 305:
+                    if pref_area == 4:
+                        checkpoint = 301
+                    else:
+                        checkpoint = 63
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
                 if (
-                    memory.main.get_encounter_id() == 78
+                    get_encounter_id() == 78
                     and memory.main.arena_array()[34] == 10
                 ):
-                    battle.main.flee_all()
+                    battle.main.flee_all(wrap_up_battle=False)
                 else:
-                    if cap_num == 10:
-                        battle_farm_all(yuna_attack=False)
-                    else:
-                        battle_farm_all()
-                pref_area = miihen_next(end_goal=cap_num)
+                    battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    game_over_recover()
+                    checkpoint = 0
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
+                else:
+                    FFXC.set_confirm()
+                    pref_area = miihen_next(end_goal=cap_num)
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
                 logger.debug(f"Next area: {pref_area}")
-                memory.main.update_formation(Tidus, Wakka, Rikku)
+                farm_set_formation()
             #elif memory.main.menu_open() or memory.main.diag_skip_possible():
             #    xbox.tap_b()
     check_plat_extras()
@@ -2139,12 +2484,11 @@ def djose_farm(cap_num: int = 10):
     write_big_text("Djose farm")
     # air_ship_destination(dest_num=5)
     navigate_to_airship_destination("Mi'ihen Highroad")
-    memory.main.update_formation(Tidus, Wakka, Rikku)
+    farm_set_formation()
     menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-    ne_armor = True
     pref_area = djose_next(end_goal=cap_num)
     logger.debug(f"Next area: {pref_area}")
-    memory.main.update_formation(Tidus, Wakka, Rikku)
+    farm_set_formation()
 
     checkpoint = 0
     last_cp = 0
@@ -2172,15 +2516,12 @@ def djose_farm(cap_num: int = 10):
                     check_plat_extras()
 
             # Farming logic
-            if pref_area in [3, 4] and not ne_armor:
+            if pref_area in [3, 4] and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif checkpoint in [21, 45] and pref_area == 1 and ne_armor:
+            elif checkpoint in [21, 45] and pref_area == 1 and is_ne_equipped():
                 menu.remove_all_nea()
-                ne_armor = False
-            elif checkpoint == 25 and pref_area == 2 and ne_armor:
+            elif checkpoint == 25 and pref_area == 2 and is_ne_equipped():
                 menu.remove_all_nea()
-                ne_armor = False
             elif checkpoint in [24, 28] and pref_area == 1:
                 checkpoint = 22
             elif checkpoint == 27 and pref_area == 2:
@@ -2200,11 +2541,22 @@ def djose_farm(cap_num: int = 10):
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                battle_farm_all(yuna_attack=False)
-
+                battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    game_over_recover()
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
+                    if memory.main.get_map() == 93 and memory.main.get_coords()[1] < -200:
+                        checkpoint = 9
+                else:
+                    FFXC.set_confirm()
+                    pref_area = djose_next(end_goal=cap_num)
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
                 if memory.main.get_hp()[0] < 1100:
                     battle.main.heal_up(3)
-                pref_area = djose_next(end_goal=cap_num)
                 logger.debug(f"Next area: {pref_area}")
             #elif memory.main.menu_open() or memory.main.diag_skip_possible():
             #    xbox.tap_b()
@@ -2218,6 +2570,9 @@ def plains_next(end_goal: int):
     next2 = rng_track.coming_battles(
         area="thunder_plains_(south)_(2_stones)", battle_count=2
     )[0]
+    next3 = rng_track.coming_battles(
+        area="thunder_plains_(south)_(3_stones)", battle_count=2
+    )[0]
     farm_array = memory.main.arena_farm_check(
         zone="tplains", end_goal=end_goal, return_array=True
     )
@@ -2225,6 +2580,7 @@ def plains_next(end_goal: int):
     logger.debug("Next battles:")
     logger.debug(next1)
     logger.debug(next2)
+    logger.debug(next3)
     logger.debug(farm_array)
 
     if memory.main.get_yuna_mp() < 30:
@@ -2280,7 +2636,8 @@ def t_plains(cap_num: int = 1, auto_haste: bool = False):
     if cap_num == 1:
         memory.main.update_formation(Tidus, Yuna, Lulu)
     else:
-        memory.main.update_formation(Tidus, Yuna, Auron)
+        # memory.main.update_formation(Tidus, Yuna, Auron)
+        farm_set_formation()
     menu.remove_all_nea()
     memory.main.close_menu()
     pref_area = plains_next(end_goal=cap_num)
@@ -2341,13 +2698,23 @@ def t_plains(cap_num: int = 1, auto_haste: bool = False):
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                if cap_num == 10:
-                    battle_farm_all(yuna_attack=False)
+                battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    checkpoint = 0
+                    game_over_recover()
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
                 else:
-                    battle_farm_all()
+                    FFXC.set_confirm()
+                    pref_area = plains_next(end_goal=cap_num)
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
                 battle.main.heal_up(3)
-                memory.main.update_formation(Tidus, Yuna, Auron)
-                pref_area = plains_next(end_goal=cap_num)
+                # memory.main.update_formation(Tidus, Yuna, Auron)
+                farm_set_formation()
+                nemesis.menu.perform_next_grid()
                 if pref_area == 1:
                     target = [9, 10]
                 elif pref_area == 2:
@@ -2406,7 +2773,8 @@ def mac_woods(cap_num: int = 10):
     # air_ship_destination(dest_num=9)
     navigate_to_airship_destination("Macalania")
     menu.remove_all_nea()
-    memory.main.update_formation(Tidus, Yuna, Wakka)
+    # memory.main.update_formation(Tidus, Yuna, Wakka)
+    farm_set_formation()
     pref_area = woods_next(end_goal=cap_num)
     logger.debug(f"Next area: {pref_area}")
 
@@ -2449,16 +2817,27 @@ def mac_woods(cap_num: int = 10):
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                battle_farm_all(yuna_attack=False)
-                pref_area = woods_next(end_goal=cap_num)
+                battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    game_over_recover()
+                    # checkpoint = 0
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
+                else:
+                    FFXC.set_confirm()
+                    pref_area = woods_next(end_goal=cap_num)
+                while memory.main.battle_wrap_up_active():
+                    pass
+                FFXC.release_confirm()
                 if pref_area == 1:
                     target = [4, 5]
                 elif pref_area == 2:
                     target = [13, 14]
                 else:
                     target = [10, 10]
-                memory.main.await_control()
-                memory.main.update_formation(Tidus, Yuna, Wakka)
+                # memory.main.await_control()
+                # memory.main.update_formation(Tidus, Yuna, Wakka)
                 logger.debug(f"Next area: {pref_area}")
             #elif memory.main.menu_open() or memory.main.diag_skip_possible():
             #    xbox.tap_b()
@@ -2523,39 +2902,34 @@ def bikanel(cap_num: int = 10):
     # air_ship_destination(dest_num=10)
     navigate_to_airship_destination("Bikanel")
     menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-    ne_armor = True
     pref_area = bikanel_next(end_goal=cap_num)
     logger.debug(f"Next area: {pref_area}")
-    memory.main.update_formation(Tidus, Wakka, Rikku)
+    # memory.main.update_formation(Tidus, Wakka, Rikku)
+    farm_set_formation()
 
     checkpoint = 0
     while memory.main.get_map() not in [194, 374]:
         if memory.main.user_control():
             # NEA stuff
-            if pref_area == 4 and not ne_armor:
+            if pref_area == 4 and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
             elif checkpoint in [27, 28] and pref_area != 1:
                 checkpoint = 29
-            elif checkpoint in [28, 29, 30] and pref_area in [1, 2] and ne_armor:
+            elif checkpoint in [28, 29, 30] and pref_area in [1, 2] and is_ne_equipped():
                 menu.remove_all_nea()
                 bikanel_next(end_goal=cap_num)
-                ne_armor = False
-            elif checkpoint < 33 and pref_area == 3 and not ne_armor:
+            elif checkpoint < 33 and pref_area == 3 and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif checkpoint in [34, 35] and pref_area == 3 and ne_armor:
+            elif checkpoint in [34, 35] and pref_area == 3 and is_ne_equipped():
                 menu.remove_all_nea()
                 bikanel_next(end_goal=cap_num)
-                ne_armor = False
-            elif checkpoint in [34, 35] and pref_area != 3 and not ne_armor:
+            elif checkpoint in [34, 35] and pref_area != 3 and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
                 checkpoint = 36
-                ne_armor = True
             elif checkpoint == 40 and pref_area != 4:
-                menu.remove_all_nea()
+                if is_ne_equipped():
+                    menu.remove_all_nea()
                 bikanel_next(end_goal=cap_num)
-                ne_armor = False
                 if pref_area == 1:
                     checkpoint = 28
                 else:
@@ -2590,22 +2964,35 @@ def bikanel(cap_num: int = 10):
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                battle_farm_all(yuna_attack=False)
-                memory.main.arena_farm_check(
-                    zone="bikanel", end_goal=cap_num, report=True
-                )
+                battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    game_over_recover()
+                    checkpoint = 0
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
+                else:
+                    FFXC.set_confirm()
+                    memory.main.arena_farm_check(
+                        zone="bikanel", end_goal=cap_num, report=True
+                    )
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
+                    nemesis.menu.perform_next_grid()
                 hp_check = memory.main.get_hp()
                 if hp_check[0] < 800:
                     battle.main.heal_up(3)
                 pref_area = bikanel_next(end_goal=cap_num)
                 logger.debug(f"Next area: {pref_area}")
-                memory.main.update_formation(Tidus, Wakka, Rikku)
+                # memory.main.update_formation(Tidus, Wakka, Rikku)
+                farm_set_formation()
             #elif memory.main.menu_open() or memory.main.diag_skip_possible():
             #    xbox.tap_b()
-    init_array = memory.main.check_ability(ability=0x8002)
-    if init_array[4]:
-        menu.equip_weapon(character=4, ability=0x8002)  # Initiative
-        memory.main.update_formation(Tidus, Wakka, Rikku)
+    init_array = memory.equipment.check_ability(ability=0x8002)
+    if init_array[2]:
+        menu.equip_weapon(character=2, ability=0x8002)  # Initiative
+        # memory.main.update_formation(Tidus, Wakka, Rikku)
     check_plat_extras()
 
 
@@ -2681,31 +3068,41 @@ def calm(cap_num: int = 1, auto_haste=False, airship_return=True, force_levels=0
     # air_ship_destination(dest_num=12)
     navigate_to_airship_destination("Calm Lands")
     menu.remove_all_nea()
-    memory.main.update_formation(Tidus, Yuna, Auron)
-    ne_armor = False
+    # memory.main.update_formation(Tidus, Yuna, Auron)
+    farm_set_formation()
     pref_area = calm_next(end_goal=cap_num, force_levels=force_levels)
     logger.debug(f"Next area: {pref_area}")
 
-    ne_armor = False
-
     checkpoint = 0
+    last_rng = rng_array_from_index(index=0)[0]
+    counter = 0
     while not memory.main.get_map() == 307:
         if memory.main.user_control():
-            if not ne_armor and pref_area == 9:
+            if last_rng != rng_array_from_index(index=0)[0]:
+                last_rng = rng_array_from_index(index=0)[0]
+                coords = memory.main.get_coords()
+                logger.debug(f"RNG change: {last_rng} - [{coords[0]},{coords[1]}]")
+            if pref_area == 9 and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif pref_area == 9 and not ne_armor:
-                menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
+
+            # logger.debug(round(pathing.distance_coords(CalmFarm.execute(checkpoint)), 2))
+            counter += 1
+            logger.debug(f"Counter: {counter}")
 
             if pref_area == 1 and checkpoint in [4, 5, 10]:
                 checkpoint = 2
+                if is_ne_equipped():
+                    menu.remove_all_nea()
             elif pref_area in [2, 3, 4, 5, 6] and pref_area == 9:
                 checkpoint = 10
             elif pref_area == 2 and checkpoint == 9:
                 checkpoint = 4
+                if is_ne_equipped():
+                    menu.remove_all_nea()
             elif pref_area == 3 and checkpoint == 8:
                 checkpoint = 6
+                if is_ne_equipped():
+                    menu.remove_all_nea()
             elif checkpoint in [6, 7] and pref_area != 3:
                 checkpoint = 8
             elif checkpoint == 10:  # Ride the bird back to arena
@@ -2713,41 +3110,51 @@ def calm(cap_num: int = 1, auto_haste=False, airship_return=True, force_levels=0
 
             elif pathing.set_movement(CalmFarm.execute(checkpoint)) is True:
                 checkpoint += 1
-                logger.debug(f"Checkpoint {checkpoint}")
+                logger.debug(f"Regular Calm Lands Checkpoint {checkpoint}")
         else:
             FFXC.set_neutral()
             allCounts = memory.main.arena_array()
             if memory.main.battle_active():
                 if (
-                    memory.main.get_encounter_id() == 281
+                    get_encounter_id() == 281
                     and game_vars.nem_checkpoint_ap() < 8
                 ):
                     if min(allCounts[13], allCounts[19]) >= cap_num:
-                        battle.main.flee_all()
+                        battle.main.flee_all(wrap_up_battle=False)
                     else:
-                        battle_farm_all()
+                        results = battle_farm_all()
                 elif (
-                    memory.main.get_encounter_id() == 283
+                    get_encounter_id() == 283
                     and game_vars.nem_checkpoint_ap() < 8
                 ):
                     if min(allCounts[4], allCounts[19], allCounts[33]) >= cap_num:
-                        battle.main.flee_all()
+                        battle.main.flee_all(wrap_up_battle=False)
                     else:
-                        battle_farm_all()
+                        results = battle_farm_all()
                 elif (
-                    memory.main.get_encounter_id() == 284
+                    get_encounter_id() == 284
                     and allCounts[33] >= cap_num
                     and game_vars.nem_checkpoint_ap() < 8
                 ):
-                    battle.main.flee_all()
+                    battle.main.flee_all(wrap_up_battle=False)
                 else:
-                    if cap_num == 10:
-                        battle_farm_all(yuna_attack=False)
-                    else:
-                        battle_farm_all()
-                memory.main.update_formation(Tidus, Yuna, Auron)
+                    results = battle_farm_all()
+                if not results:
+                    logger.warning("Game Over occurred. Resetting checkpoint.")
+                    checkpoint = 0
+                    # game_over_recover()
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
+                else:
+                    FFXC.set_confirm()
+                    pref_area = calm_next(end_goal=cap_num, force_levels=force_levels)
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
+                    nemesis.menu.perform_next_grid()
+                # memory.main.update_formation(Tidus, Yuna, Auron)
+                farm_set_formation()
                 battle.main.heal_up(3)
-                pref_area = calm_next(end_goal=cap_num, force_levels=force_levels)
                 logger.debug(f"Next area: {pref_area}")
                 memory.main.arena_farm_check(zone="calm", end_goal=cap_num, report=True)
 
@@ -2857,10 +3264,8 @@ def gagazet(cap_num: int = 10,short:bool=True):
 
     if pref_area == 4:
         menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-        ne_armor = True
     else:
         menu.remove_all_nea()
-        ne_armor = False
     logger.debug(f"Next area: {pref_area}")
 
     last_cp = 0
@@ -2897,23 +3302,29 @@ def gagazet(cap_num: int = 10,short:bool=True):
                 logger.warning("Portal transportation (A)")
                 while memory.main.get_map() == 259:
                     if memory.main.user_control():
+                        logger.info("Stepping on portal.")
                         pathing.set_movement([70,120])
                     else:
                         FFXC.set_neutral()
+                        memory.main.clear_portal_cursor()
                         if memory.main.diag_progress_flag() == 229:
                             if pref_area in [2, 4]:
                                 while memory.main.portal_cursor() != 1:
                                     while memory.main.portal_cursor() != 1:
+                                        logger.info(f"Cursor: {memory.main.portal_cursor()}, tar: 1")
                                         xbox.tap_down()
                                     memory.main.wait_frames(1)
                                 while memory.main.get_map() == 259:
+                                    logger.info("Cursor Confirm (A)")
                                     xbox.menu_b()
                                 checkpoint = 3
                             else:
                                 while memory.main.portal_cursor() != 3:
                                     while memory.main.portal_cursor() != 3:
+                                        logger.info(f"Cursor: {memory.main.portal_cursor()}, tar: 3")
                                         xbox.tap_up()
                                 while memory.main.get_map() == 259:
+                                    logger.info("Cursor Confirm (B)")
                                     xbox.menu_b()
                                 checkpoint = 22
                         
@@ -2940,6 +3351,8 @@ def gagazet(cap_num: int = 10,short:bool=True):
 
             elif checkpoint == 29:
                 logger.warning("Portal transportation (C)")
+                speed = memory.main.get_game_speed()
+                memory.main.set_game_speed(0)
                 while memory.main.get_map() == 313:
                     if memory.main.user_control():
                         if pathing.distance_coords([115,40],use_raw_coords=True) < 15:
@@ -2963,6 +3376,7 @@ def gagazet(cap_num: int = 10,short:bool=True):
                 else:
                     checkpoint = 1
                 logger.debug(f"Updated Checkpoint {checkpoint}")
+                memory.main.set_game_speed(speed)
 
             # Branches, decisions
             if checkpoint in [0, 1] and pref_area == 1:  # Straight to mountain path
@@ -2992,23 +3406,18 @@ def gagazet(cap_num: int = 10,short:bool=True):
                 checkpoint = 12
 
             # NEA decisions
-            if ne_armor and checkpoint in [7, 19, 23, 33]:
+            if checkpoint in [7, 19, 23, 33] and is_ne_equipped():
                 menu.remove_all_nea()
-                ne_armor = False
-            elif not ne_armor and checkpoint == 15 and pref_area != 2:
+            elif checkpoint == 15 and pref_area != 2 and not is_ne_equipped():
                 # No need to re-equip while coming back from swimming
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif not ne_armor and checkpoint in [4, 55]:
+            elif checkpoint in [4, 55] and not is_ne_equipped():
                 menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
             elif checkpoint == 44:
-                if not ne_armor and cp_forward:
+                if cp_forward and not is_ne_equipped():
                     menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                    ne_armor = True
-                elif ne_armor and not cp_forward:
+                elif not cp_forward and is_ne_equipped():
                     menu.remove_all_nea()
-                    ne_armor = False
                     checkpoint = 35  # back on track
                     cp_forward = True  # back on track
 
@@ -3037,11 +3446,20 @@ def gagazet(cap_num: int = 10,short:bool=True):
             if checkpoint in [20,21,28,29]:
                 xbox.tap_b()
             if memory.main.battle_active():
-                if cap_num == 10:
-                    battle_farm_all(yuna_attack=False)
+                battle_farm_all()
+                if memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    game_over_recover()
+                    checkpoint = 0
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
                 else:
-                    battle_farm_all()
-                pref_area = gagazet_next(end_goal=cap_num,short=short)
+                    FFXC.set_confirm()
+                    pref_area = gagazet_next(end_goal=cap_num,short=short)
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
+                    nemesis.menu.perform_next_grid()
                 logger.debug(f"Next area: {pref_area}")
             #elif memory.main.menu_open() or memory.main.diag_skip_possible():
             #    xbox.tap_b()
@@ -3102,146 +3520,426 @@ def fayth_next(endGoal: int):
     logger.debug("Could not find a desirable encounter.")
     return 1
 
-
-def stolen_fayth_cave(cap_num: int = 10, just_yojimbo:bool=False):
+def stolen_fayth_cave(cap_num: int = 10, just_yojimbo: bool = False):
     if game_vars.yojimbo_unlocked() and just_yojimbo:
         logger.warning("Yojimbo already unlocked. Returning.")
         return
-    write_big_text("Sunken Cave farm")
-    fayth_grid_start = game_vars.nem_checkpoint_ap()
-    rin_equip_dump(stock_downs=True)
-    # air_ship_destination(dest_num=14)
+
+    if just_yojimbo:
+        write_big_text("Unlocking Yojimbo")
+    else:
+        write_big_text("Sunken Cave farm")
+    # rin_equip_dump(stock_downs=True)
+    # if just_yojimbo and not (
+    #     game_vars.yojimbo_unlocked() or memory.main.get_gil_value() < 550000
+    # ):
+    #     check_plat_extras()
+    #     return
+
     navigate_to_airship_destination("Gagazet")
-    memory.main.update_formation(Tidus, Yuna, Wakka)
-    if not memory.main.equipped_armor_has_ability(
-        char_num=game_vars.ne_armor(), ability_num=0x801D
-    ):
+    farm_set_formation()
+
+    if not is_ne_equipped():
         menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-    ne_armor = True
+
     pref_area = fayth_next(endGoal=cap_num)
     logger.debug(f"Next area: {pref_area}")
 
     checkpoint = 0
+    restore_mp = False
+    direction = 'f'
+    save_sphere_cp = 48
+    get_primer = bool(just_yojimbo)
+
     while memory.main.get_map() not in [194, 374]:
-        ne_armor = memory.main.equipped_armor_has_ability(char_num=game_vars.ne_armor())
+
         if memory.main.user_control():
+            # --- 1. Map Entry & Transition Edge Cases ---
             if checkpoint == 0 and memory.main.get_map() == 56:
                 checkpoint = 21
-                menu.remove_all_nea()
+                direction = 'f'
                 pref_area = fayth_next(endGoal=cap_num)
-                logger.debug(f"Next area: {pref_area}")
-            if pref_area == 4 and checkpoint in [25, 26, 27, 28] and not just_yojimbo:
-                checkpoint = 29
-                memory.main.update_formation(Tidus, Yuna, Wakka)
-                menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
-                ne_armor = True
-            elif pref_area in [1, 2, 3] and checkpoint in [25, 27] and ne_armor and not just_yojimbo:
-                menu.remove_all_nea()
-                ne_armor = False
-            elif checkpoint in [5, 14, 59]:
-                memory.main.click_to_event_temple(4)
-                checkpoint += 1
+                logger.debug(f"Entered cave directly. Next area: {pref_area}")
+                continue
             elif checkpoint == 19 and memory.main.get_map() == 56:
                 checkpoint = 21
-            elif pref_area == 1 and checkpoint in [27, 28, 29] and not just_yojimbo:
-                checkpoint = 25
-            elif pref_area == 2 and checkpoint == 25 and not just_yojimbo:
-                checkpoint = 26
-            elif pref_area == 2 and checkpoint == 30 and not just_yojimbo:
-                checkpoint = 28
-            elif checkpoint == 48 and not just_yojimbo and (
-                game_vars.yojimbo_unlocked() or
-                memory.main.get_gil_value() < 550000
-            ):
-                return_to_airship()
-                logger.warning("Mark 1")
-                check_plat_extras()
-            elif checkpoint in [52, 53]:  # Glyph and Yojimbo
-                FFXC.set_neutral()
-                memory.main.wait_frames(5)
-                FFXC.set_movement(0, 1)
-                memory.main.wait_frames(2)
-                FFXC.set_neutral()
-                memory.main.wait_frames(5)
-                xbox.tap_b()
-                memory.main.wait_frames(5)
-                logger.warning("Yojimbo (3)")
-                yojimbo_dialog()
-                checkpoint = 54
-                logger.warning(f"Yojimbo update (C): {checkpoint}")
-            elif checkpoint == 55:  # Back to entrance
-                FFXC.set_neutral()
-                memory.main.wait_frames(5)
-                FFXC.set_movement(0, -1)
-                memory.main.wait_frames(2)
-                FFXC.set_neutral()
-                memory.main.wait_frames(5)
-                xbox.tap_b()
-                memory.main.wait_frames(5)
+                continue
+            elif checkpoint in [5, 14, 60]:
+                memory.main.click_to_event_temple(4)
                 checkpoint += 1
-            elif checkpoint == 62:
-                logger.warning("Mark 2A")
-                return_to_airship()
-                logger.warning("Mark 2B")
-                check_plat_extras()
-            elif pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
-                checkpoint += 1
-                logger.debug(f"Checkpoint {checkpoint}")
+                continue
+
+            # --- 2. Edge Case: Restore MP at Save Sphere (Checkpoint 48) ---
+            if restore_mp or pref_area == 4:
+                if not is_ne_equipped():
+                    menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+                    continue
+
+                if checkpoint == save_sphere_cp:
+                    if pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+                        if pref_area == 4:
+                            return_to_airship()
+                            return
+                        save_sphere.touch_and_go()
+                        restore_mp = False
+                        pref_area = fayth_next(endGoal=cap_num)
+                        target_zone = YojimboFarm.get_nearest_zone(checkpoint, pref_area)
+                        z_start, z_end = target_zone["range"]
+                        if checkpoint < z_start:
+                            direction = 'f'
+                        elif checkpoint > z_end:
+                            direction = 'b'
+                        else:
+                            direction = 'b' if checkpoint >= z_end else 'f'
+                        logger.debug(
+                            f"MP restored. Next area: {pref_area} -> "
+                            f"{target_zone['name']} ({z_start}-{z_end}), dir: {direction}"
+                        )
+                else:
+                    direction = 'f' if checkpoint < save_sphere_cp else 'b'
+                    if pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+                        checkpoint += 1 if direction == 'f' else -1
+                        logger.debug(
+                            f"Restore MP -> CP {checkpoint} (dir: {direction})"
+                        )
+                continue
+
+            # --- 3. Edge Case: Yojimbo / Farming Complete ---
+            if just_yojimbo:
+                if checkpoint < 53 and not is_ne_equipped():
+                    menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+                    continue
+
+                if get_primer and checkpoint == 46:
+                    pathing.primer()
+                    checkpoint += 1
+                    continue
+                elif checkpoint in [53, 54]:  # Glyph and Yojimbo
+                    while memory.main.get_map() != 283:
+                        if memory.main.user_control():
+                            logger.warning(f"Glyph to Fayth room: {checkpoint}")
+                            while not pathing.set_movement([93, 1958]):
+                                pass
+                            FFXC.set_neutral()
+                            memory.main.wait_frames(5)
+                            FFXC.set_movement(0, 1)
+                            memory.main.wait_frames(2)
+                            FFXC.set_neutral()
+                            memory.main.wait_frames(5)
+                            xbox.tap_b()
+                            memory.main.wait_frames(5)
+                    logger.debug("Now in Yojimbo Fayth room.")
+                    yojimbo_dialog()
+                    checkpoint = 55
+                    logger.warning(f"Yojimbo update (C): {checkpoint}")
+                    continue
+                elif checkpoint == 58:
+                    memory.main.preferred_game_speed()
+                    return_to_airship()
+                    # check_plat_extras()
+                    return
+
+                if pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+                    checkpoint += 1
+                continue
+
+            # --- 4. Nearest Zone Routing & Buffered Oscillation ---
+            target_zone = YojimboFarm.get_nearest_zone(checkpoint, pref_area)
+            zone_start, zone_end = target_zone["range"]
+
+            if pref_area == 4:
+                # Returning to airship! We're done here!
+                if checkpoint in [17,48,49,58]:
+                    return_to_airship()
+                    # check_plat_extras()
+                    return
+                elif checkpoint > 49 and direction == 'f':
+                    direction = 'b'
+                elif checkpoint > 35 and direction == 'b':
+                    direction = 'f'
+                elif checkpoint > 17 and direction == 'f':
+                    direction = 'b'
+                elif direction == 'b':
+                    direction = 'f'
+
+                
+            elif checkpoint < zone_start - 2:
+                # Far ahead of zone: travel forward with NEA equipped
+                direction = 'f'
+                if not is_ne_equipped():
+                    menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+                    continue
+            elif checkpoint > zone_end + 2:
+                # Far past zone: travel backward with NEA equipped
+                direction = 'b'
+                if not is_ne_equipped():
+                    menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+                    continue
+            elif checkpoint == zone_start - 1:
+                # 1 checkpoint before zone: reverse direction without forcing NEA
+                direction = 'f'
+            elif checkpoint == zone_end + 1:
+                # 1 checkpoint past zone: reverse direction without forcing NEA
+                direction = 'b'
+            else:
+                # Inside [zone_start, zone_end]: unequip NEA and bounce within bounds
+                if is_ne_equipped():
+                    menu.remove_all_nea()
+                    continue
+                if checkpoint <= zone_start:
+                    direction = 'f'
+                elif checkpoint >= zone_end:
+                    direction = 'b'
+
+            if pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+                checkpoint += 1 if direction == 'f' else -1
+                logger.debug(
+                    f"Zone: {target_zone['name']} | CP: {checkpoint} | Dir: {direction}"
+                )
+
+        # --- 5. Battle & Menu Handling (No User Control) ---
         else:
             FFXC.set_neutral()
             if memory.main.battle_active():
-                lulu_xp = bool((
-                    game.state == "Nem_Farm" and
-                    game.step <= 3 and
-                    (
-                        game_vars.end_game_version() == 4 and
-                        memory.main.get_lulu_slvl() < 9
-                    ) or (
-                        memory.main.get_lulu_slvl() < 4
-                    )) and
-                    memory.main.get_encounter_id() in [319,323,327]
-                )
-                if memory.main.get_encounter_id() in [321, 329]:
-                    # Do not engage the jar boys.
-                    battle.main.flee_all()
+                if checkpoint in range(49, 51) and (just_yojimbo or pref_area == 4):
+                    checkpoint = 52
+                    memory.main.set_game_speed(0)
+
+                if get_encounter_id() in [321, 329]:
+                    battle.main.flee_all(wrap_up_battle=False)
                 elif (
-                    memory.main.get_encounter_id() == 327
+                    get_encounter_id() == 327
+                    and memory.main.arena_farm_check(
+                        zone="justtonberry", end_goal=cap_num, report=False
+                    )
+                ):
+                    battle.main.flee_all(wrap_up_battle=False)
+                elif get_encounter_id() == 322:
+                    while not memory.main.battle_wrap_up_active():
+                        if memory.main.turn_ready():
+                            if Tidus.is_turn() or Yuna.is_turn():
+                                CurrentPlayer().attack()
+                            elif screen.faint_check() >= 1:
+                                battle.main.revive()
+                            elif not Yuna.active():
+                                battle.main.buddy_swap(Yuna)
+                            else:
+                                CurrentPlayer().defend()
+                        elif memory.main.game_over():
+                            game_over_recover()
+                            checkpoint = 1
+                            break
+                else:
+                    if not battle_farm_all(fayth_cave=True, lulu_xp=False):
+                        logger.warning("Game Over occurred. Resetting this area.")
+                        game_over_recover()
+                        checkpoint = 0
+                        fayth_grid_start = game_vars.nem_checkpoint_ap()
+                        game_vars.set_nem_checkpoint_ap(fayth_grid_start)
+
+                if memory.main.battle_wrap_up_active():
+                    FFXC.set_confirm()
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
+                    nemesis.menu.perform_next_grid()
+                elif memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    checkpoint = 0
+                    game_over_recover()
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
+
+                hp_check = memory.main.get_hp()
+                if not just_yojimbo:
+                    for i in range(7):
+                        if hp_check[i] == 1:
+                            restore_mp = True
+                    if hp_check[0] < 795 and not restore_mp:
+                        if Yuna.mp() < 20:
+                            restore_mp = True
+                        else:
+                            battle.main.heal_up(3)
+
+                    farm_set_formation()
+                    if restore_mp:
+                        menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+
+                    pref_area = fayth_next(endGoal=cap_num)
+                    logger.debug(f"Next area: {pref_area}")
+
+
+def stolen_fayth_cave_old(cap_num: int = 10, just_yojimbo:bool=False):
+    if game_vars.yojimbo_unlocked() and just_yojimbo:
+        logger.warning("Yojimbo already unlocked. Returning.")
+        return
+    write_big_text("Sunken Cave farm")
+    rin_equip_dump(stock_downs=True)
+    # air_ship_destination(dest_num=14)
+    navigate_to_airship_destination("Gagazet")
+    # memory.main.update_formation(Tidus, Yuna, Wakka)
+    farm_set_formation()
+    
+    if not is_ne_equipped():
+        menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+    pref_area = fayth_next(endGoal=cap_num)
+    logger.debug(f"Next area: {pref_area}")
+
+    checkpoint = 0
+    restore_mp = False
+    direction = 'f'
+    while memory.main.get_map() not in [194, 374]:
+        if memory.main.user_control():
+            if restore_mp:
+                if not is_ne_equipped():
+                    menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+                elif pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+                    checkpoint += 1
+                    logger.debug(f"Restore MP Checkpoint {checkpoint}")
+                    if checkpoint >= 48:
+                        save_sphere.touch_and_go()
+                        direction = 'b'
+                        restore_mp = False
+                        checkpoint = 47
+            else:
+                if checkpoint == 0 and memory.main.get_map() == 56:
+                    checkpoint = 21
+                    menu.remove_all_nea()
+                    direction = 'f'
+                    pref_area = fayth_next(endGoal=cap_num)
+                    logger.debug(f"Next area: {pref_area}")
+                if pref_area == 4 and checkpoint in [25, 26, 27, 28] and is_ne_equipped() and not just_yojimbo:
+                    checkpoint = 29
+                    # memory.main.update_formation(Tidus, Yuna, Wakka)
+                    farm_set_formation()
+                    menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
+                elif pref_area in [1, 2, 3] and checkpoint in [25, 27] and is_ne_equipped() and not just_yojimbo:
+                    menu.remove_all_nea()
+                    direction = 'f'
+                elif checkpoint in [5, 14, 59]:
+                    memory.main.click_to_event_temple(4)
+                    checkpoint += 1
+                elif checkpoint == 19 and memory.main.get_map() == 56:
+                    checkpoint = 21
+                elif pref_area == 1 and checkpoint in [27, 28, 29] and not just_yojimbo:
+                    checkpoint = 25
+                    if not restore_mp and not is_ne_equipped():
+                        menu.remove_all_nea()
+                        direction = 'f'
+                elif pref_area == 2 and checkpoint == 25 and not just_yojimbo:
+                    checkpoint = 26
+                elif pref_area == 2 and checkpoint == 30 and not just_yojimbo:
+                    checkpoint = 28
+                    if not restore_mp and not is_ne_equipped():
+                        menu.remove_all_nea()
+                        direction = 'f'
+                elif checkpoint == 48 and not just_yojimbo and (
+                    game_vars.yojimbo_unlocked() or
+                    memory.main.get_gil_value() < 550000
+                ):
+                    return_to_airship()
+                    check_plat_extras()
+                elif checkpoint in [52, 53]:  # Glyph and Yojimbo
+                    logger.warning(f"Glyph to Fayth room: {checkpoint}")
+                    FFXC.set_neutral()
+                    memory.main.wait_frames(5)
+                    FFXC.set_movement(0, 1)
+                    memory.main.wait_frames(2)
+                    FFXC.set_neutral()
+                    memory.main.wait_frames(5)
+                    xbox.tap_b()
+                    memory.main.wait_frames(5)
+                    logger.warning("Yojimbo (3)")
+                    yojimbo_dialog()
+                    checkpoint = 54
+                    logger.warning(f"Yojimbo update (C): {checkpoint}")
+                elif checkpoint == 55:  # Back to entrance
+                    logger.warning(f"Glyph to entrance: {checkpoint}")
+                    FFXC.set_neutral()
+                    memory.main.wait_frames(5)
+                    FFXC.set_movement(0, -1)
+                    memory.main.wait_frames(2)
+                    FFXC.set_neutral()
+                    memory.main.wait_frames(5)
+                    xbox.tap_b()
+                    memory.main.wait_frames(5)
+                    checkpoint += 1
+                elif checkpoint == 62:
+                    memory.main.preferred_game_speed()
+                    return_to_airship()
+                    check_plat_extras()
+                elif pathing.set_movement(YojimboFarm.execute(checkpoint)) is True:
+                    if direction == 'f':
+                        checkpoint += 1
+                    else:
+                        checkpoint -= 1
+                    if direction == 'f' and checkpoint >= 30 and not restore_mp and not just_yojimbo:
+                        direction = 'b'
+                    logger.debug(f"Checkpoint {checkpoint} | {direction} | {is_ne_equipped()} | {restore_mp} | {just_yojimbo}")
+        else:
+            FFXC.set_neutral()
+            if memory.main.battle_active():
+                if checkpoint in range(48,51):
+                    checkpoint = 51
+                    memory.main.set_game_speed(0)
+                if get_encounter_id() in [321, 329]:
+                    # Do not engage the jar boys.
+                    battle.main.flee_all(wrap_up_battle=False)
+                elif (
+                    get_encounter_id() == 327
                     and memory.main.arena_farm_check(
                         zone="justtonberry", end_goal=cap_num, report=False
                     )
                 ):
                     # No need to die extra times on tonberries.
-                    battle.main.flee_all()
-                elif memory.main.get_encounter_id() == 322:
-                    while memory.main.battle_active():
+                    battle.main.flee_all(wrap_up_battle=False)
+                elif get_encounter_id() == 322:
+                    while not memory.main.battle_wrap_up_active():
                         if memory.main.turn_ready():
                             CurrentPlayer().attack()
+                        elif memory.main.game_over():
+                            game_over_recover()
+                            # while memory.main.get_map() != 23:
+                            #     xbox.tap_b()
+                            # new_game(gamestate="Nem_Farm")
+                            # load_game.load_save_num(0)
+                            checkpoint = 1
+                            break
                 else:
-                    if not battle_farm_all(fayth_cave=True, lulu_xp=lulu_xp):
+                    if not battle_farm_all(fayth_cave=True, lulu_xp=False):
                         logger.warning("Game Over occurred. Resetting this area.")
+                        game_over_recover()
                         checkpoint = 0
+                        fayth_grid_start = game_vars.nem_checkpoint_ap()
                         game_vars.set_nem_checkpoint_ap(fayth_grid_start)
-                while not memory.main.user_control():
-                    if memory.main.battle_wrap_up_active():
-                        xbox.menu_b()
-                    elif memory.main.game_over():
-                        while memory.main.get_map() != 23:
-                            xbox.tap_b()
-                        new_game(gamestate="Nem_Farm")
-                        load_game.load_save_num(0)
-                        checkpoint = 1
+                if memory.main.battle_wrap_up_active():
+                    FFXC.set_confirm()
+                    pref_area = fayth_next(endGoal=cap_num)
+                    while memory.main.battle_wrap_up_active():
+                        pass
+                    FFXC.release_confirm()
+                    nemesis.menu.perform_next_grid()
+                elif memory.main.game_over():
+                    logger.warning("Game Over occurred. Resetting this area.")
+                    checkpoint = 0
+                    game_over_recover()
+                    fayth_grid_start = game_vars.nem_checkpoint_ap()
+                    game_vars.set_nem_checkpoint_ap(fayth_grid_start)
                 hp_check = memory.main.get_hp()
                 if hp_check[0] < 795:
-                    battle.main.heal_up(3)
-                memory.main.update_formation(Tidus, Yuna, Wakka)
+                    if Yuna.mp() < 20:
+                        restore_mp = True
+                    else:
+                        battle.main.heal_up(3)
+                farm_set_formation()
+                if restore_mp:
+                    menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
                 pref_area = fayth_next(endGoal=cap_num)
                 logger.debug(f"Next area: {pref_area}")
-            #elif memory.main.diag_skip_possible():
-            #    xbox.tap_b()
-    logger.warning("Mark 3")
-    memory.main.update_formation(Tidus, Wakka, Rikku)
+
+    # memory.main.update_formation(Tidus, Wakka, Rikku)
+    farm_set_formation()
     check_plat_extras()
-    logger.warning("Mark 4")
 
 
 def inside_sin(cap_num: int = 10):
@@ -3256,18 +3954,27 @@ def inside_sin(cap_num: int = 10):
     FFXC.set_neutral()
 
     checkpoint = 0
+    last_reported_second = 0
     while memory.main.get_map() not in [194, 374]:
         if memory.main.user_control():
+            # Checkpoint report
+            current_second = int(time.time())
+            if current_second != last_reported_second:
+                logger.debug(f"DEBUG: Checkpoint: {checkpoint} | Map: {memory.main.get_map()}")
+                last_reported_second = current_second
+
             # Events
             if memory.main.get_map() == 296:  # Seymour battle
                 logger.debug("We've reached the Seymour screen.")
-                memory.main.update_formation(Tidus, Yuna, Lulu)
+                # memory.main.update_formation(Tidus, Yuna, Lulu)
+                farm_set_formation()
                 FFXC.set_movement(0, 1)
                 memory.main.await_event()
                 FFXC.set_neutral()
                 battle.boss.omnis()
                 memory.main.click_to_control()
-                memory.main.update_formation(Tidus, Wakka, Rikku)
+                # memory.main.update_formation(Tidus, Wakka, Rikku)
+                farm_set_formation()
 
             # End of first area logic
             elif memory.main.arena_farm_check(
@@ -3323,8 +4030,8 @@ def inside_sin(cap_num: int = 10):
             if memory.main.battle_active():
                 screen.await_turn()
                 advanced_battle_logic()
+                FFXC.set_confirm()
                 if checkpoint < 40:
-                    logger.debug("Ahrimans only:")
                     memory.main.arena_farm_check(
                         zone="sin1", end_goal=cap_num, report=True
                     )
@@ -3332,6 +4039,9 @@ def inside_sin(cap_num: int = 10):
                     memory.main.arena_farm_check(
                         zone="sin2", end_goal=cap_num, report=True
                     )
+                while memory.main.battle_wrap_up_active():
+                    pass
+                FFXC.release_confirm()
             elif memory.main.menu_open():
                 xbox.tap_b()
     check_plat_extras()
@@ -3372,6 +4082,7 @@ def omega_ruins(cap_num: int = 10):
             FFXC.set_neutral()
             if memory.main.battle_active():
                 advanced_battle_logic()
+                FFXC.set_confirm()
                 memory.main.arena_farm_check(
                     zone="omega", end_goal=cap_num, report=True
                 )
@@ -3416,9 +4127,12 @@ def wantz_shop(wantz_purchase:int=1):
     xbox.tap_confirm()
     memory.main.wait_frames(3)
     logger.debug(f"Mark 5 | {memory.main.shop_menu_dialogue_row()}")
+    menu.buy_weapon(location=5, equip=True)
+    menu.buy_weapon(location=6, equip=True)
     menu.buy_weapon(location=7, equip=True)
     
     memory.main.close_menu()
+
     return
 
 
@@ -3426,7 +4140,7 @@ def Macalania_pass(approach:str="wantz", wantz_purchase:int = 1):
     # air_ship_destination(dest_num=9)
     navigate_to_airship_destination("Macalania")
     memory.main.click_to_control()
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -3577,3 +4291,6 @@ def check_plat_extras():
         else:
             grid_check()
         next_blitzball()
+
+def beef_up():
+    nemesis.menu.auron_beef_up()

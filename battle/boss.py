@@ -13,6 +13,7 @@ import xbox
 from players import (
     Auron,
     Bahamut,
+    Ixion,
     CurrentPlayer,
     Kimahri,
     Lulu,
@@ -676,17 +677,20 @@ def sin_fin():
 
     logger.info("First few turns are complete. Now for the rest of the fight.")
     # After the first two turns, the rest of the fight is pretty much scripted.
-    while memory.main.get_enemy_current_hp()[3] != 0:
-        if memory.main.get_encounter_id == 29:
-            # This covers some other weird edge case.
-            break
-        elif memory.main.turn_ready():
-            if Lulu.is_turn() or Valefor.is_turn():
-                CurrentPlayer().cast_black_magic_spell(1, target_id=23, direction="r")
-            elif Lulu.is_dead():
-                battle.main.revive_target(target=5)
-            else:
-                CurrentPlayer().defend()
+    try:
+        while memory.main.get_enemy_current_hp()[3] != 0:
+            if memory.main.get_encounter_id == 29:
+                # This covers some other weird edge case.
+                break
+            elif memory.main.turn_ready():
+                if Lulu.is_turn() or Valefor.is_turn():
+                    CurrentPlayer().cast_black_magic_spell(1, target_id=23, direction="r")
+                elif Lulu.is_dead():
+                    battle.main.revive_target(target=5)
+                else:
+                    CurrentPlayer().defend()
+    except:
+        pass
 
     logger.info("Sin's Fin fight complete")
     xbox.click_to_battle()
@@ -1506,14 +1510,19 @@ def wendigo():
     screen.await_turn()
     enemy_targets = rng_track.enemy_target_predictions()
 
-    while not (
-        memory.main.battle_wrap_up_active() or
-        memory.main.game_over()
-    ):  # AKA end of battle screen
+    # while not (
+    #     memory.main.battle_wrap_up_active() or
+    #     memory.main.game_over()
+    # ):  # AKA end of battle screen
+    while memory.main.battle_active():
         if memory.main.turn_ready():
             enemy_targets = rng_track.enemy_target_predictions()
             party_hp = memory.main.get_battle_hp()
             tidus_slot = memory.main.get_battle_char_slot(0)
+            
+            if memory.main.game_over():
+                logger.warning("Wendigo game over state")
+                break
 
             if tidus_slot < 3:
                 if party_hp[tidus_slot] == 0:
@@ -1725,11 +1734,11 @@ def wendigo():
                         CurrentPlayer().defend()
                 else:
                     CurrentPlayer().defend()
+    logger.debug("Wendigo battle end")
     memory.main.wait_frames(3)
-    if not memory.main.game_over():
-        split_timer()
     if memory.main.game_over():
         return False
+    split_timer()
     battle.main.wrap_up()
     if game_vars.god_mode():
         rng_track.force_preempt()
@@ -1799,7 +1808,7 @@ def evrae():
     max_steals = 2
     remaining_steals = 2
     
-    while memory.main.get_enemy_current_hp()[0] != 0:
+    while memory.main.battle_active():
         if memory.main.game_over():
             return False
         if memory.main.turn_ready():
@@ -2156,10 +2165,11 @@ def evrae_altana_steal():
 
 @battle.utils.speedup_decorator
 def seymour_natus():
-    aeon_summoned = False
+    aeon_summoned = 4
     tidus_attack = False
 
     logger.info("Seymour Natus engaged")
+    # while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
     while memory.main.battle_active():
         if memory.main.turn_ready():
             if Tidus.is_turn():
@@ -2172,7 +2182,7 @@ def seymour_natus():
                     battle.main.buddy_swap(Lulu)
                     screen.await_turn()
                     CurrentPlayer().swap_battle_weapon()
-                elif aeon_summoned:
+                elif aeon_summoned < 4:
                     battle.main.tidus_haste("d", character=1)
                 else:
                     CurrentPlayer().attack()
@@ -2183,14 +2193,14 @@ def seymour_natus():
                 xbox.tap_up()
                 CurrentPlayer().attack()
             elif Yuna.is_turn():
-                if not aeon_summoned:
-                    battle.main.aeon_summon(4)
-                    aeon_summoned = True
+                if aeon_summoned > 1:
+                    battle.main.aeon_summon(aeon_summoned)
+                    aeon_summoned -= 1
                 else:
                     CurrentPlayer().attack()
                     #battle.main.aeon_summon(2)
             elif screen.turn_aeon():
-                Bahamut.attack()
+                CurrentPlayer().attack()
                 xbox.skip_dialog(3)  # Finishes the fight.
             elif tidus_attack:
                 battle.main.buddy_swap(Yuna)
@@ -2199,6 +2209,22 @@ def seymour_natus():
     logger.warning("Natus complete")
     split_timer()
     return
+
+def defender_x():
+    summon = 4
+    while memory.main.battle_active():
+        if memory.main.turn_ready():
+            if Yuna.is_turn():
+                battle.main.aeon_summon(summon)
+                summon -= 1
+            elif Tidus.is_turn() and not Yuna.active():
+                battle.main.buddy_swap(Yuna)
+            elif Bahamut.is_turn():
+                Bahamut.attack()
+            elif Ixion.is_turn():
+                Ixion.unique()
+            else:
+                CurrentPlayer().attack()
 
 def gem_slot_any():
     if memory.main.get_use_items_slot(34) != 255:
@@ -2247,7 +2273,8 @@ def biran_yenke():
             if memory.main.turn_ready():
                 battle.main.lancet_target(target=20)
     
-    while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    # while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    while memory.main.battle_active():
         if memory.main.turn_ready():
             gem_slot_1 = memory.main.get_use_items_slot(34)
             gem_slot_2 = memory.main.get_use_items_slot(28)
@@ -2257,8 +2284,9 @@ def biran_yenke():
                 battle.main.use_item(gem_slot_2, "none")
             else:
                 battle.main.use_item(gem_slot_any(), "none")
-    if memory.main.battle_wrap_up_active():
-        split_timer()
+    if memory.main.game_over():
+        return False
+    split_timer()
     
     # gem_slot = memory.main.get_use_items_slot(34)
     # if gem_slot == 255:
@@ -2284,7 +2312,7 @@ def biran_yenke():
         logger.warning("Double friend sphere.")
         write_returns(0)
         game_vars.end_game_version_set(3)
-        return
+        return True
     
     ret_count = memory.main.get_item_count_slot(ret_slot)
     if ret_count == 4:
@@ -2295,7 +2323,7 @@ def biran_yenke():
         logger.debug("Split items between friend and return spheres.")
         write_returns(2)
         game_vars.end_game_version_set(1)
-    return
+    return True
 
 
 def seymour_flux_battle_site_version():
@@ -2305,7 +2333,8 @@ def seymour_flux_battle_site_version():
     yuna_haste = False
 
 
-    while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    # while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    while memory.main.battle_active():
         if memory.main.turn_ready():
             if screen.turn_aeon():
                 #if aeon_order[aeon_summoned] == 2:
@@ -2367,7 +2396,8 @@ def seymour_flux():
     xbox.click_to_battle()
     bahamut_summoned = False
     rikku_using_od = bool(memory.main.overdrive_state()[6] == 100)
-    while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    # while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    while memory.main.battle_active():
         if game_vars.end_game_version() == 3:
             if memory.main.turn_ready():
                 if Tidus.is_turn():
@@ -2496,7 +2526,6 @@ def s_keeper():
     if bahamut_crit == 2 or bahamut_crit == 7:
         while memory.main.battle_active():
             if memory.main.turn_ready():
-                s_keeper_bahamut_crit()
                 if screen.turn_aeon():
                     CurrentPlayer().attack()
                 elif Yuna.is_turn():
@@ -2514,18 +2543,25 @@ def s_keeper():
                 else:
                     CurrentPlayer().defend()
     else:
-        armor_break = False
+        first_turn = True
+        armor_break = not Tidus.knows_skill("Armor Break")
         while memory.main.battle_active():
             if memory.main.turn_ready():
                 s_keeper_bahamut_crit()
                 if Tidus.is_turn():
-                    battle.main.use_skill(0)
-                    armor_break = True
+                    if not armor_break:
+                        battle.main.use_skill(0)
+                        armor_break = True
+                    else:
+                        Tidus.attack()
                 elif Yuna.is_turn():
-                    if armor_break:
+                    if first_turn:
+                        Yuna.defend()
+                        first_turn = False
+                    elif armor_break:
                         battle.main.aeon_summon(4)
                     else:
-                        CurrentPlayer().defend()
+                        Yuna.attack()
                 elif screen.turn_aeon():
                     CurrentPlayer().attack()
                 else:
@@ -2534,6 +2570,8 @@ def s_keeper():
     if memory.main.game_over():
         return False
     memory.main.click_to_control()
+    if memory.main.game_over():
+        return False
     if game_vars.god_mode():
         rng_track.force_preempt()
     return True
@@ -2541,15 +2579,15 @@ def s_keeper():
 
 @battle.utils.speedup_decorator
 def yunalesca():
+    summon_id = 4
     xbox.click_to_battle()
-    battle.main.aeon_summon(4)  # Summon Bahamut and attack.
     while memory.main.battle_active():
         if memory.main.turn_ready():
-            if not Bahamut.is_turn():
-                logger.error("Bahamut is down! This is a fail state!")
-                seed = str(game_vars.rng_seed_num())
-                avina_memory.add_to_memory(seed=seed, key="zan_luck", value="False")
-                return False
+            if Yuna.is_turn():
+                battle.main.aeon_summon(summon_id)
+                summon_id -= 2
+            elif Bahamut.is_turn():
+                Bahamut.attack()
             else:
                 CurrentPlayer().attack()
     split_timer()
