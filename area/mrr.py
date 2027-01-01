@@ -16,6 +16,7 @@ from paths import MRRBattleSite, MRRBattleSiteAftermath, MRRMain, MRRStart
 from players import Auron, Tidus, Wakka
 from json_ai_files.write_seed import write_big_text
 from area.dream_zan import split_timer
+from rng.flip import reverse_battle_rng
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -44,6 +45,8 @@ def arrival():
     str_2 = f"Ambush counts: if {count_noflip} > {count_flip} => flip!"
     logger.info(str_2)
     write_big_text(str_1 + "\n" + str_2)
+
+    memory.main.preferred_game_speed()
 
     if count_flip < count_noflip:
         reverse_battle_rng(realign=False)
@@ -472,28 +475,3 @@ def child_dance():
         if pathing.set_movement(path[position%4]):
             position += 1
 
-
-def reverse_battle_rng(realign=True):
-    FFXC.set_neutral()
-    memory.main.check_near_actors()
-    pathing.approach_actor_by_id(actor_id=20496)
-    FFXC.set_neutral()
-    memory.main.wait_frames(63)
-
-    # Start battle
-    xbox.tap_down()
-    xbox.tap_b()
-    xbox.tap_b()
-    xbox.click_to_battle()
-
-    # Escape and back out of menu
-    battle.main.flee_all()
-    while not memory.main.user_control():
-        xbox.tap_a()
-
-    if realign:
-        # Back to alginment with the path
-        while not pathing.set_movement([-69,156]):
-            pass
-
-    # Return back to the parent process.

@@ -138,8 +138,8 @@ class MiihenFarm(AreaMovementBase):
         59: [-115, -476],  # Farm area 3(B)
         60: [-209, -420],  # Farm area 3(B)
         61: [-300, -350],  # To MRR map
-        62: [21, -725],  # Farm area 4
-        63: [52, -690],  # Farm area 4 and save sphere
+        62: [40, -697],  # Farm area 4
+        63: [22, -734],  # Farm area 4 and save sphere
         64: [66, -850],  # Back to Clasko map
         65: [-118, -469],
         66: [-52, -487],
@@ -235,6 +235,10 @@ class MiihenFarm(AreaMovementBase):
         204: [-30, 3300],  # Reverse map change
         205: [20, 3116],
         206: [29, 3049],
+        301: [40, -697],  # Farm area 4
+        302: [22, -734],  # Farm area 4 and save sphere
+        303: [40, -697],  # Farm area 4
+        304: [22, -734],  # Farm area 4 and save sphere
     }
     checkpoint_fallback = {
         104: "First lift",
@@ -306,24 +310,38 @@ class YojimboFarm(AreaMovementBase):
         42: [251, 1291],
         43: [190, 1291],
         44: [10, 1304],
-        45: [-64, 1399],
-        46: [-67, 1501],  # Near the chest, hard right.
-        47: [36, 1536],  # Save sphere
-        48: [106, 1633],
-        49: [94, 1823],
-        50: [93, 1927],
-        51: [93, 1961],  # On the platform.
-        52: [0, 0],  # Teleport to boss room
-        53: [0, 0],  # Talking to Yojimbo's fayth
-        54: [93, 1961],
-        55: [0, 0],  # Teleport to start.
-        56: [0, 164],
-        57: [5, 88],
-        58: [-8, 11],
-        59: [-5, -50],  # Back to gorge map
-        60: [-378, 132],
-        61: [-313, 163],
+        45: [-72, 1483],  # Green, closest to Primer
+        46: [-58, 1501],  # Green
+        47: [-25, 1515],  # White, Near the chest, hard right.
+        48: [36, 1536],  # White, Save sphere
+        49: [106, 1633],
+        50: [94, 1823],
+        51: [93, 1927],
+        52: [93, 1958],  # On the platform.
+        53: [93, 1958],  # Teleport to boss room
+        54: [93, 1958],  # Talking to Yojimbo's fayth
+        55: [93, 1956],
+        56: [94, 1823],
+        57: [106, 1633],
+        58: [0, 0],
     }
+    farm_zones = {1: {"range": (21, 25), "type": 1, "name": "Lead-up White"},
+        2: {"range": (26, 27), "type": 1, "name": "Main White"},
+        3: {"range": (28, 29), "type": 0, "name": "Main Green"},
+        4: {"range": (45, 46), "type": 0, "name": "Secondary Green"},
+        5: {"range": (47, 48), "type": 1, "name": "Secondary White"},
+    }
+    
+    @classmethod
+    def get_nearest_zone(cls, checkpoint: int, pref_area: int) -> dict:
+        desired_type = 1 if pref_area == 1 else 0
+        matching_zones = [
+            z for z in cls.farm_zones.values() if z["type"] == desired_type
+        ]
+        return min(
+            matching_zones,
+            key=lambda z: abs(checkpoint - ((z["range"][0] + z["range"][1]) / 2)),
+        )
 
 
 class DjoseFarm(AreaMovementBase):
@@ -337,8 +355,8 @@ class DjoseFarm(AreaMovementBase):
         6: [1040, 150],
         7: [1300, 300],  # Map to map
         8: [-238, -950],  # Return
-        9: [-235, -661],
-        10: [-186, -405],
+        9: [-240, -787],
+        10: [-232, -721],
         11: [-117, -164],
         12: [-64, 40],
         13: [-40, 75],
@@ -438,7 +456,7 @@ class BikanelFarm(AreaMovementBase):
         1: [9, -244],
         2: [54, -384],
         3: [93, -399],
-        4: [197, -394],
+        4: [164, -412],
         5: [300, -390],  # Second map
         6: [200, -900],  # Back to first map
         7: [-49, -584],

@@ -146,6 +146,7 @@ def air_ship_path(version, checkpoint:int = 0):
                 logger.debug(f"Checkpoint update: {checkpoint}")
             elif checkpoint == 16:
                 memory.main.click_to_event_temple(0)
+                memory.main.set_game_speed(0)
                 checkpoint += 1
             elif checkpoint == 18:
                 #logger.debug(memory.main.get_camera())
@@ -162,35 +163,44 @@ def air_ship_path(version, checkpoint:int = 0):
             #    memory.main.await_control()
             #    checkpoint += 1
             elif checkpoint == 24:
-                memory.main.click_to_event_temple(7, story_mode_dialog=True)
+                pathing.approach_actor_by_id(3)
+                # memory.main.click_to_event_temple(7, story_mode_dialog=True)
                 checkpoint += 1
 
             # Return trip map changes
             elif checkpoint in [32, 34]:  # Formerly included 13
-                memory.main.click_to_event_temple(0)
+                # memory.main.click_to_event_temple(0)
+                FFXC.set_movement(0,1)
+                memory.main.await_event()
                 checkpoint += 1
             elif checkpoint == 37:
-                memory.main.click_to_event_temple(1)
+                # memory.main.click_to_event_temple(1)
+                FFXC.set_movement(1,1)
+                memory.main.await_event()
                 checkpoint += 1
             elif checkpoint == 40:
-                memory.main.click_to_event_temple(7)
+                # memory.main.click_to_event_temple(7)
+                FFXC.set_movement(-1,1)
+                memory.main.await_event()
                 checkpoint += 1
             elif checkpoint in [43, 44] and not game_vars.csr():
                 checkpoint = 45
             elif checkpoint == 44:  # Talk to Cid
-                while memory.main.user_control():
-                    pathing.set_movement([-250, 339])
-                    xbox.tap_b()
-                FFXC.set_neutral()
+                pathing.approach_actor_by_id(8449)
+                # while memory.main.user_control():
+                #     pathing.set_movement([-250, 339])
+                #     xbox.tap_b()
+                # FFXC.set_neutral()
+                # quit()
                 complete = True
             elif checkpoint == 46:  # Talk to Cid
                 if memory.main.get_story_progress() < 3000:
+                    pathing.approach_actor_by_id(8449)
                     while memory.main.user_control():
                         pathing.set_movement([-230, 366])
                         xbox.tap_b()
-                    FFXC.set_neutral()
-                else:
-                    FFXC.set_neutral()
+                FFXC.set_neutral()
+                # quit()
                 complete = True
 
             # Complete states
@@ -255,6 +265,7 @@ def air_ship_path(version, checkpoint:int = 0):
                 xbox.tap_confirm()
             elif checkpoint == 42 and memory.main.diag_progress_flag() == 210:
                 xbox.tap_confirm()
+    memory.main.preferred_game_speed()
     write_big_text("")
     logger.info("End of section, Airship pathing")
 

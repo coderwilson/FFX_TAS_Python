@@ -85,10 +85,12 @@ def set_movement(target, ignore_bonk = False) -> bool:
             tracker.update_last()
             return
 
-
     if memory.main.menu_open():
         FFXC.set_neutral()
         xbox.tap_a()
+    elif memory.main.battle_active():
+        FFXC.set_neutral()
+        return
     (forward, right) = memory.main.get_movement_vectors()
 
     # Calculate forward and right directions relative to camera space
@@ -121,8 +123,10 @@ def set_movement(target, ignore_bonk = False) -> bool:
     FFXC.set_movement(Lx, Ly)
     if memory.main.get_actor_id(0) == 20531:
         d = 10
-    else:
+    elif memory.main.get_story_progress() < 3000:
         d = 3
+    else:
+        d = 5
 
     if game_vars.no_battle_music():
         memory.main.disable_battle_music()
@@ -162,10 +166,26 @@ def approach_actor_by_index(actor_index: int, talk: bool = True, use_raw_coords:
     return _approach_actor(actor_index=actor_index, talk=talk, use_raw_coords=use_raw_coords)
 
 
-def approach_actor_by_id(actor_id: int, talk: bool = True, use_raw_coords:bool=False):
+def approach_actor_by_id(
+    actor_id: int, 
+    talk: bool = True, 
+    use_raw_coords:bool=False, 
+    range:int=15,
+    timeout:int=4,
+    timeout_action:str='erratic',
+    button:str='confirm'
+):
     logger.debug(f"Approaching actor, ID {actor_id}")
     index = memory.main.actor_index(actor_num=actor_id)
-    return _approach_actor(actor_index=index, talk=talk, use_raw_coords=use_raw_coords)
+    return _approach_actor(
+        actor_index=index, 
+        talk=talk, 
+        use_raw_coords=use_raw_coords, 
+        range=range,
+        timeout=timeout,
+        timeout_action=timeout_action,
+        button=button
+    )
 
 
 def approach_party_member(target_char, talk: bool = True, use_raw_coords:bool=False):
@@ -173,8 +193,16 @@ def approach_party_member(target_char, talk: bool = True, use_raw_coords:bool=Fa
     index = target_char.actor_id
     return approach_actor_by_id(actor_id=index, talk=talk, use_raw_coords=use_raw_coords)
 
-
-def _approach_actor(actor_index: int = 999, talk: bool = True, use_raw_coords:bool=False):
+def _approach_actor(
+    actor_index: int = 999,
+    talk: bool = True, 
+    use_raw_coords: bool = False, 
+    range: int = 15,
+    timeout: int = 4,
+    timeout_action: str = 'erratic',
+    button: str = 'confirm',
+    timeout_attempts: int = 0
+):
     logger.debug(f"Actor index {actor_index}")
     speed_val = memory.main.get_game_speed()
     if speed_val != 0:
@@ -192,21 +220,51 @@ def _approach_actor(actor_index: int = 999, talk: bool = True, use_raw_coords:bo
     start_time = time.time()
     while memory.main.user_control():
         # Timeout check
-        if time.time() - start_time > 4:
-            logger.warning("Timeout reached. Executing erratic behavior.")
-            # Erratic behavior: move randomly for 0.5 seconds
-            directions = [(1,0), (-1,0), (0,1), (0,-1)]
-            dx, dy = random.choice(directions)
-            erratic_target = [target_coords[0] + dx * 5, target_coords[1] + dy * 5]
-            erratic_start = time.time()
-            while time.time() - erratic_start < 0.5:
-                set_movement(erratic_target, ignore_bonk=True)
-            FFXC.set_neutral()
-            return _approach_actor(actor_index=actor_index, talk=talk)
+        if time.time() - start_time > timeout:
+            timeout_attempts += 1
+            if timeout_attempts <= 3:
+                FFXC.set_neutral()
+                memory.main.wait_frames(18)
+                return _approach_actor(
+                    actor_index=actor_index,
+                    talk=talk,
+                    use_raw_coords=use_raw_coords,
+                    range=range,
+                    timeout=timeout,
+                    timeout_action=timeout_action,
+                    button=button,
+                    timeout_attempts=timeout_attempts
+                )
+            elif timeout_attempts <= 5:
+                logger.warning(f"Timeout reached (attempt {timeout_attempts}). Executing erratic behavior.")
+                directions = [(1,0), (-1,0), (0,1), (0,-1)]
+                dx, dy = random.choice(directions)
+                erratic_target = [target_coords[0] + dx * 5, target_coords[1] + dy * 5]
+                erratic_start = time.time()
+                while time.time() - erratic_start < 0.5:
+                    set_movement(erratic_target, ignore_bonk=True)
+                FFXC.set_neutral()
+                return _approach_actor(
+                    actor_index=actor_index,
+                    talk=talk,
+                    use_raw_coords=use_raw_coords,
+                    range=range,
+                    timeout=timeout,
+                    timeout_action=timeout_action,
+                    button=button,
+                    timeout_attempts=timeout_attempts
+                )
+            else:
+                logger.warning(f"Timeout reached (attempt {timeout_attempts}). Returning False.")
+                return False
 
+        # logger.debug(f"Movement towards {target_coords}")
         set_movement(target_coords, ignore_bonk=True)
-        if talk and distance(actor_index) < 15:
-            xbox.tap_b()
+        if talk and distance(actor_index) < range:
+            if button=='confirm' or button=='b':
+                xbox.tap_b()
+            elif button == 'x':
+                xbox.tap_x()
         if use_raw_coords:
             actor_coords = memory.main.get_coords()
         else:
@@ -218,21 +276,21 @@ def _approach_actor(actor_index: int = 999, talk: bool = True, use_raw_coords:bo
 
     logger.debug("Actor engaged.")
     FFXC.set_neutral()
-    if speed_val != 0:
-        memory.main.set_game_speed(speed_val)
+    memory.main.preferred_game_speed()
     memory.main.wait_frames(6)
     if memory.main.battle_active():
         return False
     logger.debug("_approach_actor returning True")
     return True
 
-
 def approach_coords(
     target_coords, 
     diag:int = 999, 
     click_through:bool = True, 
     quick_return:bool=False,
-    use_raw_coords:bool=False
+    use_raw_coords:bool=False,
+    range=20,
+    ignore_bonk:bool=False
 ):
     logger.debug("approach_coords start")
     start_time = time.perf_counter() # Initialize timeout anchor
@@ -251,8 +309,8 @@ def approach_coords(
                 break # Exit the while loop to clean up game speed/state
                 
             if memory.main.user_control():
-                set_movement(target_coords)
-                if distance_coords(target_coords, use_raw_coords=use_raw_coords) < 20:
+                set_movement(target_coords, ignore_bonk=ignore_bonk)
+                if distance_coords(target_coords, use_raw_coords=use_raw_coords) < range:
                     xbox.tap_b()
             elif memory.main.diag_skip_possible():
                 xbox.tap_b()
@@ -264,19 +322,18 @@ def approach_coords(
                 logger.error("approach_coords TIMEOUT: Movement took too long.")
                 break
                 
-            set_movement(target_coords)
+            set_movement(target_coords, ignore_bonk=ignore_bonk)
             if distance_coords(target_coords, use_raw_coords=use_raw_coords) < 20:
                 xbox.tap_b()
 
     logger.debug("Cleaning up movement state.")
     FFXC.set_neutral()
+    
+    memory.main.preferred_game_speed()
 
     if quick_return:
         logger.debug("Quick return identified. Returning to parent process.")
         return
-
-    if speed_val != 0:
-        memory.main.set_game_speed(speed_val)
 
     if click_through:
         logger.debug("Tapping until control regained.")
@@ -352,9 +409,9 @@ def blitz_recruit(actor_id, use_raw_coords:bool=False):
         elif actor_id == 8324:  # Kyou, Djose goalie
             blitz_replace(5)
         elif actor_id == 8277:  # Ropp, Miihen agency
-            blitz_replace(3)
+            blitz_replace(2)
         else:
-            blitz_replace(4)
+            blitz_replace(3)
         xbox.tap_confirm()
 
     while not memory.main.user_control():
@@ -366,6 +423,7 @@ def blitz_recruit(actor_id, use_raw_coords:bool=False):
 
 def primer():
     logger.debug("Primer!!!")
+    memory.main.set_game_speed(0)
     write_big_text("Approaching Primer")
     approach_actor_by_id(20491)
     if memory.main.battle_active():
@@ -376,6 +434,7 @@ def primer():
         xbox.tap_confirm()
     logger.debug("Got the primer!")
     write_big_text("")
+    memory.main.preferred_game_speed()
     return True
 
 

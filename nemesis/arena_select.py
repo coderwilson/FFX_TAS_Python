@@ -3,16 +3,18 @@ import logging
 import memory.main
 from memory.main import get_menu_cursor_pos, get_menu_2_char_num
 from memory.unlocks import od_mode_unlocks, od_mode_pos, od_mode_current
+import memory.equipment
 import vars
 import xbox
 import battle.main
 import pathing
-from json_ai_files.write_seed import write_big_text
+from json_ai_files.write_seed import write_big_text, current_big_text
 from paths.nem import ArenaReturn
 import menu
 from gamestate import game
 import save_sphere
-from players import Rikku, Tidus, Wakka
+from players import Rikku, Tidus, Wakka, Auron
+from sphere_grid.completion_functions import grid_big_text_update
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -49,7 +51,7 @@ def air_ship_destination(dest_num=0, force_omega=False):
     logger.warning(f"OLD AIRSHIP FUNCTION, FIX THIS!!!")
     logger.warning(f"OLD AIRSHIP FUNCTION, FIX THIS!!!")
     logger.warning(f"OLD AIRSHIP FUNCTION, FIX THIS!!!")
-    if len(memory.main.all_equipment()) > 120:
+    if len(memory.equipment.all_equipment()) > 120:
         rin_equip_dump()
     while memory.main.get_coords()[0] < -257:
         pathing.set_movement([-258, 345])
@@ -135,8 +137,8 @@ def _perform_airship_navigation_steps(dest_num, target_map_id):
     """Handles the actual in-game navigation steps to select a destination."""
     logger.debug(f"Attempting to navigate to destination index: {dest_num}")
 
-    if len(memory.main.all_equipment()) > 120:
-        logger.info(f"Equipment count high, performing Rin equipment dump. {len(memory.main.all_equipment())}")
+    if len(memory.equipment.all_equipment()) > 150:
+        logger.info(f"Equipment count high, performing Rin equipment dump. {len(memory.equipment.all_equipment())}")
         rin_equip_dump()
 
     while memory.main.get_map() not in [382, 999]:
@@ -171,10 +173,9 @@ def _perform_airship_navigation_steps(dest_num, target_map_id):
                 xbox.tap_up()
         memory.main.wait_frames(1)
 
-    memory.main.wait_frames(2)
-    xbox.menu_b()
-    memory.main.wait_frames(2)
-    xbox.tap_b()
+    curr_map = memory.main.get_map()
+    while curr_map == memory.main.get_map():
+        xbox.menu_b()
 
     # Wait until user regains control.
     logger.debug("Waiting for user control after departure.")
@@ -206,10 +207,16 @@ def navigate_to_airship_destination(destination_name: str, max_retries: int = 2)
     Navigates the airship to a specified destination by name, handling retries.
     """
     logger.info(f"Attempting to navigate to: {destination_name}")
+    
+    pref_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
 
     target_dest_data = next((d for d in AIRSHIP_DESTINATIONS_DATA if d["name"] == destination_name), None)
     if not target_dest_data:
         logger.error(f"Destination '{destination_name}' not found in AIRSHIP_DESTINATIONS_DATA.")
+        game_vars.set_booster_speed(pref_speed)
+        memory.main.preferred_game_speed()
         return False
 
     target_map_id = target_dest_data["map_id"]
@@ -231,15 +238,21 @@ def navigate_to_airship_destination(destination_name: str, max_retries: int = 2)
             logger.debug(f"'{destination_name}' found at dynamic index {dest_num}.")
         except StopIteration:
             logger.error(f"Destination '{destination_name}' is not currently available in the airship menu.")
+            game_vars.set_booster_speed(pref_speed)
+            memory.main.preferred_game_speed()
             return False
 
         if _perform_airship_navigation_steps(dest_num, target_map_id):
             logger.info(f"Successfully navigated to '{destination_name}'.")
+            game_vars.set_booster_speed(pref_speed)
+            memory.main.preferred_game_speed()
             return True
         else:
             logger.error(f"Failed to arrive at '{destination_name}' after navigation steps.")
 
     logger.error(f"Failed to navigate to '{destination_name}' after {max_retries} retries.")
+    game_vars.set_booster_speed(pref_speed)
+    memory.main.preferred_game_speed()
     return False
 
 def rin_equip_dump(
@@ -251,6 +264,7 @@ def rin_equip_dump(
     cap:bool=False
 ):
     write_big_text("Dumping extra equipments")
+    memory.equipment.refresh_equipment()
     if game_vars.nemesis():
         stock_downs = False
     if memory.main.get_map() != 374:
@@ -264,18 +278,18 @@ def rin_equip_dump(
         pass
     while not pathing.set_movement([39, 53]):
         pass
-    menu.auto_sort_equipment()
+    # menu.auto_sort_equipment()  # New logic negates this need.
     pathing.approach_actor_by_id(actor_id=8426)
     FFXC.set_neutral()
     memory.main.click_to_diag_progress(48)
     memory.main.wait_frames(20)
     xbox.menu_b()
-    memory.main.wait_frames(36)
+    memory.main.wait_frames(40)
     xbox.menu_right()
     xbox.menu_b()
 
     logger.debug("Now activating sell-all logic")
-    menu.sell_all(nea=sell_nea,capture=cap)
+    menu.sell_all()
     logger.debug("Sell all complete.")
     memory.main.close_menu()
     write_big_text("")
@@ -386,6 +400,9 @@ def rin_equip_dump(
                     distiller_count += 1
             xbox.tap_confirm()
     elif b_squad:
+        pass
+        # This section obsoleted by new logic.
+        '''
         # Stock with 99 downs.
         logger.debug("B_squad logic")
         pathing.approach_actor_by_id(actor_id=8426)
@@ -438,7 +455,7 @@ def rin_equip_dump(
         memory.main.wait_frames(60)
         xbox.menu_b()
         memory.main.wait_frames(60)
-
+        '''
 
     write_big_text("")
     memory.main.close_menu()
@@ -455,6 +472,7 @@ def rin_equip_dump(
         pass
     while not pathing.set_movement([-246, 329]):
         pass
+    FFXC.set_neutral()
 
 
 def arena_npc():
@@ -534,18 +552,22 @@ def arena_menu_select(choice: int = 2):
     if game_vars.use_pause():
         memory.main.wait_frames(2)
     if choice == 4:
+        confirm_set = False
         while not memory.main.user_control():
             if memory.main.battle_wrap_up_active():
-                xbox.tap_confirm()
+                FFXC.set_confirm()
+                confirm_set = True
             elif memory.main.diag_skip_possible():
+                if confirm_set:
+                    FFXC.set_neutral()
+                    memory.main.wait_frames(1)
                 if memory.main.blitz_cursor() != 4 or memory.main.menu_open():
                     xbox.tap_back()
                 else:
                     xbox.tap_confirm()
             else:
-                # I don't know, something goes here I guess.
-                pass
-                #logger.warning("Attempting to select option 4 - Unidentified state. Standing by.")
+                FFXC.set_confirm()
+                confirm_set = True
     else:
         if memory.main.user_control():
             arena_npc()
@@ -586,6 +608,8 @@ def get_arena_cursor():
 
 
 def start_fight(area_index: int, monster_index: int = 0):
+    curr_text = current_big_text() + f"\nMonster: {area_index} | {monster_index}"
+    write_big_text(curr_text)
     while not (memory.main.menu_open() and memory.main.diag_progress_flag() == 74):
         if memory.main.battle_active():
             battle.main.flee_all()
@@ -631,14 +655,12 @@ def start_fight(area_index: int, monster_index: int = 0):
             if monster_index <= -1:
                 xbox.menu_left()
                 monster_index += 7
-                memory.main.wait_frames(6)
-
-        memory.main.wait_frames(2)
-    xbox.tap_b()
-    memory.main.wait_frames(6)
+                memory.main.wait_frames(1)
+        memory.main.wait_frames(4)
+    logger.debug(f"{monster_index} == {memory.main.arena_cursor_3()}")
     xbox.tap_b()
     while not memory.main.battle_active():
-        pass
+        xbox.menu_b()
 
 def return_to_airship(extra_save=False):
     logger.debug("Attempting Return to Airship")
@@ -692,8 +714,8 @@ def return_to_airship(extra_save=False):
 
     
 def nea_recheck():
-    memory.main.check_nea_armor()
-    if not memory.main.equipped_armor_has_ability(char_num=game_vars.ne_armor()):
+    memory.equipment.check_nea_armor()
+    if not memory.equipment.equipped_armor_has_ability(char_num=game_vars.ne_armor()):
         menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
 
 def od_check(preferred_mode:int=999):
@@ -777,21 +799,54 @@ def od_check_2():
             if current_mode != 2:
                 # Comrade better than Stoic
                 od_change(character=character, set_od_mode=2)
-    
+
+def bribe_return_spheres():
+    if memory.main.menu_open():
+        memory.main.close_menu()
+    memory.main.update_formation(Tidus, Wakka, Rikku)
+    # if memory.main.get_gil_value() < 900000:
+    #     item_dump()
+
+    arena_npc()
+    arena_menu_select(1)
+
+    # I think we don't have the gil to do the faster, more expensive bribe.
+    # It is also more efficient to do the slower one, so we will try that.
+    # if memory.main.get_gil_value() < 900000:
+    start_fight(area_index=9, monster_index=2)
+    battle.main.bribe_battle(spare_change_value=45000, slow_mode=True)
+    arena_menu_select(4)
+    memory.main.update_formation(Tidus, Wakka, Rikku)
+    arena_npc()
+    arena_menu_select(1)
+    start_fight(area_index=9, monster_index=2)
+    battle.main.bribe_battle(spare_change_value=45000, slow_mode=True)
+    # else:
+    #     start_fight(area_index=10, monster_index=7)
+    #     battle.main.bribe_battle(spare_change_value=775000, slow_mode=True)
+
+    arena_menu_select(4)
+
+
 def distill_spheres():
+    grid_big_text_update()
     power = memory.main.get_item_count_slot(memory.main.get_item_slot(16))
     mana = memory.main.get_item_count_slot(memory.main.get_item_slot(17))
     speed = memory.main.get_item_count_slot(memory.main.get_item_slot(18))
     ability = memory.main.get_item_count_slot(memory.main.get_item_slot(19))
-    
-    if not memory.main.equipped_armor_has_ability(char_num=0, ability_num=0x800A):
+
+    if memory.main.menu_open():
+        memory.main.close_menu()
+    if not memory.equipment.equipped_armor_has_ability(char_num=0, ability_num=0x8056):
         logger.debug("Spheres: armor for Tidus")
-        menu.equip_armor(character=0, ability=0x800A, full_menu_close=False)
-    if not memory.main.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
+        menu.equip_armor(character=0, ability=0x8056, full_menu_close=False)
+    if not memory.equipment.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
         logger.debug("Spheres: armor for Wakka")
         menu.equip_armor(character=4, ability=0x800A, full_menu_close=False)
-    menu.equip_weapon(character=0, ability=0x800F,full_menu_close=False)
-    memory.main.update_formation(Tidus, Wakka, Rikku)
+    if not memory.equipment.equipped_weapon_has_ability(char_num=0, ability_num=0x800F):
+        menu.equip_weapon(character=0, ability=0x800F,full_menu_close=False)
+    memory.main.update_formation(Tidus, Auron, Rikku)
+    memory.main.close_menu()
     if memory.main.get_gil_value() < 10000:
         item_dump()
     else:
@@ -872,20 +927,20 @@ def distill_spheres():
     ability_count = memory.main.get_item_count_slot(memory.main.get_item_slot(73))
     throw_item = 16
     while (
-        power_count < 80 or
-        mana_count < 80 or
-        speed_count < 80 or
-        ability_count < 80 or
+        power_count < 30 or
+        mana_count < 60 or
+        speed_count < 30 or
+        ability_count < 30 or
         throw_item == 255
     ):
         throw_item = 255
-        if power_count < 80 and memory.main.get_item_slot(16) != 255:
+        if power_count < 30 and memory.main.get_item_slot(16) != 255:
             throw_item = 16
-        elif mana_count < 80 and memory.main.get_item_slot(17) != 255:
+        elif mana_count < 60 and memory.main.get_item_slot(17) != 255:
             throw_item = 17
-        elif speed_count < 80 and memory.main.get_item_slot(18) != 255:
+        elif speed_count < 30 and memory.main.get_item_slot(18) != 255:
             throw_item = 18
-        elif ability_count < 80 and memory.main.get_item_slot(19) != 255:
+        elif ability_count < 30 and memory.main.get_item_slot(19) != 255:
             throw_item = 19
         arena_menu_select(1)
         start_fight(area_index=13, monster_index=2)
@@ -900,6 +955,21 @@ def distill_spheres():
         mana_count = memory.main.get_item_count_slot(memory.main.get_item_slot(71))
         speed_count = memory.main.get_item_count_slot(memory.main.get_item_slot(72))
         ability_count = memory.main.get_item_count_slot(memory.main.get_item_slot(73))
+        grid_big_text_update()
+    
     arena_menu_select(4)
     
     menu.equip_weapon(character=0, ability=0x8004,full_menu_close=False)
+
+
+
+def item_dump():
+    if not memory.main.diag_skip_possible():
+        arena_npc()
+    arena_menu_select(2)
+    memory.main.wait_frames(90)
+    xbox.menu_right()
+    xbox.menu_b()
+    menu.sell_all()
+    while memory.main.menu_open():
+        xbox.tap_back()

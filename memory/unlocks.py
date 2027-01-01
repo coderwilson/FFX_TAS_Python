@@ -20,6 +20,40 @@ def od_mode_unlocks(char_index):
     # print(f"Node type: {ret_val}")
     return ret_array
 
+def limit_mode_counters(char_index):
+    # Base address for the character's PlySave struct and offset to counters
+    counter_base = 0xD320BC + (0x94 * char_index)
+    
+    # Define the UI/display order mapping: (Name, Internal Memory Index)
+    # Stoic (index 2) is floated to the very top of the list.
+    display_order = [
+        ("stoic", 2),
+        ("warrior", 0),
+        ("comrade", 1),
+        ("healer", 3),
+        ("tactician", 4),
+        ("victim", 5),
+        ("dancer", 6),
+        ("avenger", 7),
+        ("slayer", 8),
+        ("hero", 9),
+        ("rook", 10),
+        ("victor", 11),
+        ("coward", 12),
+        ("ally", 13),
+        ("sufferer", 14),
+        ("daredevil", 15),
+        ("loner", 16)
+    ]
+    
+    counters = {}
+    for name, mem_index in display_order:
+        # Each ushort counter is 2 bytes, read relative to the counter base
+        val = read_bytes_external(counter_base + (2 * mem_index), 2)
+        counters[name] = val
+        
+    return counters
+
 def od_mode_pos(char_index, od_mode_id) -> int | None:
     check_array = []
     pos_array = od_mode_unlocks(char_index)

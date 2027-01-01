@@ -46,7 +46,7 @@ def beach(lagoon_strats):
                     checkpoint += 1
                 elif pathing.set_movement(besaid_destro_sphere.execute(checkpoint)):
                     checkpoint += 1
-                    logger.debug(f"Checkpoint {checkpoint}")
+                    logger.debug(f"Beach Checkpoint (A) {checkpoint}")
 
     # Pathing, lots of pathing.
     besaid_battles = 0
@@ -58,7 +58,7 @@ def beach(lagoon_strats):
         memory.main.get_map() in [69,67]
     ):
         if checkpoint != last_cp:
-            logger.debug(f"Checkpoint {checkpoint}")
+            logger.debug(f"Beach Checkpoint (B) {checkpoint}")
             last_cp = checkpoint
 
         # map changes
@@ -131,7 +131,7 @@ def beach(lagoon_strats):
     split_timer()
     while memory.main.get_map() != 122:
         if checkpoint != last_cp:
-            logger.debug(f"Checkpoint {checkpoint}")
+            logger.debug(f"Beach Checkpoint (C) {checkpoint}")
             last_cp = checkpoint
 
         # map changes
@@ -261,22 +261,20 @@ def trials(destro:bool=False):
 
                 checkpoint += 1
             elif checkpoint == 3:  # Second glyph
-                memory.main.click_to_event_temple(2)
+                pathing.approach_coords([-4, 111])
                 checkpoint += 1
             elif checkpoint == 7:  # First Besaid sphere
-                memory.main.click_to_event_temple(2)
+                pathing.approach_coords([75, 133])
                 checkpoint += 1
             elif checkpoint == 12:  # Insert Besaid sphere
-                memory.main.click_to_event_temple(0)
+                pathing.approach_coords([-24, 82])
                 if destro:
                     checkpoint = 50
                 else:
                     checkpoint += 1
             elif checkpoint == 20:  # Touch the hidden door glyph
                 logger.debug(f"Mark {checkpoint}")
-                while memory.main.user_control():
-                    pathing.set_movement([-13, -33])
-                    xbox.tap_b()
+                pathing.approach_coords([-14, -26])
                 FFXC.set_neutral()
                 logger.debug(f"Mark {checkpoint}")
                 while not memory.main.user_control():
@@ -313,8 +311,9 @@ def trials(destro:bool=False):
             elif checkpoint == 16 and destro:
                 checkpoint = 52
             elif checkpoint == 51:
-                FFXC.set_neutral()
-                memory.main.check_near_actors(False)
+                # FFXC.set_neutral()
+                memory.main.wait_frames(15)
+                # memory.main.check_near_actors(False)
                 pathing.approach_actor_by_id(20597)
                 if game_vars.story_mode():
                     memory.main.click_to_control_3()
@@ -343,6 +342,8 @@ def trials(destro:bool=False):
                 checkpoint += 1
             elif checkpoint == 72:
                 # Line up to finish pushing.
+                logger.debug("First Push!!!")
+                memory.main.set_game_speed(0)
                 FFXC.set_neutral()
                 memory.main.check_near_actors(False, max_dist=50)
                 memory.main.wait_frames(16)
@@ -357,16 +358,34 @@ def trials(destro:bool=False):
                 while memory.main.get_map() == 122:
                     pathing.set_movement([-14,-150])
                 FFXC.set_neutral()
+                memory.main.preferred_game_speed()
                 if memory.main.get_story_progress() > 2000:
+                    logger.debug("First Push Complete (return)")
                     return
                 else:
                     checkpoint = 27
+                    logger.debug(f"First Push Complete ({checkpoint})")
+            elif checkpoint == 76:  # Push to the right
+                logger.debug("Push Right - Start")
+                FFXC.set_neutral()
+                memory.main.wait_frames(4)
+                FFXC.set_movement(1,1)
+                memory.main.wait_frames(9)
+
+                FFXC.set_movement(1,0)
+                while memory.main.get_coords()[0] < 40:
+                    pass
+                FFXC.set_neutral()
+                logger.debug("Push Right - End")
+                memory.main.wait_frames(9)
+                checkpoint = 78
+                logger.debug(f"Push Checkpoint {checkpoint}")
 
             # General pathing
             elif pathing.set_movement(BesaidTrials.execute(checkpoint), ignore_bonk=True):
                 checkpoint += 1
-                logger.debug(f"Checkpoint {checkpoint}")
-                if checkpoint in [70,71,72]:
+                logger.debug(f"Trials Checkpoint {checkpoint}")
+                if checkpoint in [70,71,72,75,76]:
                     memory.main.check_near_actors(False)
         else:
             FFXC.set_neutral()

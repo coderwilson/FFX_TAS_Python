@@ -4,6 +4,7 @@ import battle.boss
 import battle.main
 import memory.main
 from memory.main import get_item_slot, get_item_count_slot
+import memory.equipment
 import menu
 import pathing
 import screen
@@ -58,10 +59,8 @@ def arrival():
             # Chests
             if checkpoint == 2:  # Gil outside Djose temple
                 logger.info("Djose gil chest")
-                FFXC.set_movement(-1, 1)
-                xbox.skip_dialog(1)
-                FFXC.set_movement(1, -1)
-                memory.main.click_to_control()
+                pathing.approach_actor_by_id(20482)
+                memory.main.click_to_control_3()
                 checkpoint += 1
             elif checkpoint == 15 and keys == 0:
                 key_slot = get_item_slot(81)
@@ -84,8 +83,9 @@ def arrival():
                 key_slot = get_item_slot(81)
                 keys = get_item_count_slot(key_slot)
                 if keys == keys_start:
-                    FFXC.set_movement(0, 1)
-                    xbox.tap_b()
+                    pathing.approach_actor_by_id(20482)
+                    # FFXC.set_movement(0, 1)
+                    # xbox.tap_b()
                 else:
                     checkpoint += 1
                     logger.debug(f"Chest gotten. {checkpoint}")
@@ -114,9 +114,18 @@ def arrival():
                 logger.debug(f"Checkpoint {checkpoint}")
         else:
             FFXC.set_neutral()
-            if memory.main.battle_active():
+            
+            if memory.main.game_over():
+                seed_str = str(memory.main.rng_seed())
+                avina_memory.add_battle_to_memory(
+                    seed=seed_str,
+                    area="moonflow_heals",
+                    battle_num=battle_count - 1,
+                )
+                return False
+            elif memory.main.battle_active():
                 battle_count += 1
-                battle.main.flee_all()
+                battle.main.flee_all(wrap_up_battle=False)
                 if memory.main.game_over():
                     seed_str = str(memory.main.rng_seed())
                     avina_memory.add_battle_to_memory(
@@ -124,7 +133,7 @@ def arrival():
                         area="moonflow_heals",
                         battle_num=battle_count - 1,
                     )
-                    return [False, 0, False, False]
+                    return False
                 battle.main.wrap_up()
                 logger.debug(f"ML heals value: {ml_heals}")
                 if ml_heals:
@@ -142,6 +151,7 @@ def arrival():
             elif memory.main.diag_skip_possible() and not game_vars.story_mode():
                 xbox.tap_b()
     logger.info("End of approach section, should now be talking to Lucille/Elma/etc.")
+    return True
 
 
 def south_bank(checkpoint: int = 0):
@@ -155,8 +165,8 @@ def south_bank(checkpoint: int = 0):
 
     memory.main.click_to_control()
     party_hp = memory.main.get_hp()
-    if memory.main.equipped_weapon_has_ability(char_num=0, ability_num=0x8026):
-        if memory.main.check_ability(ability=0x804B):
+    if memory.equipment.equipped_weapon_has_ability(char_num=0, ability_num=0x8026):
+        if memory.equipment.check_ability(ability=0x804B):
             menu.equip_weapon(character=0, ability=0x804B, full_menu_close=False)
     if party_hp[4] < 800:
         battle.main.heal_up(2)
@@ -190,6 +200,8 @@ def extractor_fight():
 
 def north_bank():
     memory.main.click_to_control_3()
+    memory.main.set_game_speed(0)
+    
     FFXC.set_movement(-1, 0)
     memory.main.await_event()
     memory.main.wait_frames(30 * 1)
@@ -214,6 +226,7 @@ def north_bank():
         FFXC.set_neutral()
         memory.main.wait_frames(9)
         memory.main.click_to_control()
+    memory.main.preferred_game_speed()
     FFXC.set_movement(-1, 0)
     memory.main.wait_frames(15)
     memory.main.await_event()

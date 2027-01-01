@@ -5,6 +5,7 @@ import battle.main
 import logs
 import memory.main
 from memory.main import p2p_distance
+import memory.equipment
 import menu
 import pathing
 import rng_track
@@ -84,8 +85,8 @@ def calm_lands(checkpoint = 0, plat_second_pass=False):
                 pathing.set_movement([-3,-5])
     FFXC.set_neutral()
     needed_levels = game_vars.get_calm_levels_needed()
-    if game_vars.story_mode():
-        needed_levels += 1
+    # if game_vars.story_mode():
+    #     needed_levels += 1
     
     memory.main.update_formation(Tidus, Rikku, Auron, full_menu_close=False)
     battle.main.heal_up(full_menu_close=True)
@@ -128,6 +129,7 @@ def calm_lands(checkpoint = 0, plat_second_pass=False):
                     logger.debug(f"Reached Checkpoint {checkpoint}")
                     if checkpoint == 17:
                         if check_gems() < 2 or memory.main.get_yuna_slvl() < needed_levels:
+                            checkpoint -= 1
                             FFXC.set_movement(-1, -1)
                             memory.main.wait_frames(60)
                         elif defender_x_drop and memory.main.next_chance_rng_10() != 0:
@@ -182,10 +184,10 @@ def calm_lands(checkpoint = 0, plat_second_pass=False):
                     logger.info(f"Gems battle")
                     # memory.main.wait_frames(150)
                     battle.main.calm_lands_gems()
-                elif game_vars.story_mode():
-                    logger.info(f"Story mode! Blast 'em!")
-                    # memory.main.wait_frames(150)
-                    battle.main.calm_impulse()
+                # elif game_vars.story_mode():
+                #     logger.info(f"Story mode! Blast 'em!")
+                #     # memory.main.wait_frames(150)
+                #     battle.main.calm_impulse()
                 elif game_vars.mrr_skip_val() and memory.main.get_yuna_slvl() < needed_levels:
                     # We expect to be under levelled on Battle Site logic.
                     logger.info(f"Under-Levelled battle (A)")
@@ -264,14 +266,7 @@ def defender_x():
             pass
     else:
         xbox.click_to_battle()
-    while memory.main.battle_active():
-        if memory.main.turn_ready():
-            if Tidus.is_turn():
-                battle.main.buddy_swap(Yuna)
-            elif Yuna.is_turn():
-                battle.main.aeon_summon(4)
-            else:
-                CurrentPlayer().attack()
+    battle.boss.defender_x()
     FFXC.set_movement(0, 1)
     memory.main.click_to_control()
     rng_track.print_manip_info(pre_x=False)
@@ -290,9 +285,9 @@ def to_the_ronso(checkpoint: int = 2):
                 FFXC.set_neutral()
                 if memory.main.diag_skip_possible() and not game_vars.story_mode():
                     xbox.tap_confirm()
-        checkpoint = 0
 
     # Now in screen with Ronso
+    checkpoint = 0
     logger.manip(memory.main.rng_array_from_index(index=13, array_len=20))
     # memory.main.wait_frames(300)
     while memory.main.get_map() != 244:
@@ -303,13 +298,15 @@ def to_the_ronso(checkpoint: int = 2):
         else:
             FFXC.set_neutral()
             if memory.main.turn_ready():
-                battle.boss.biran_yenke()
-                logger.warning(f"NE Armor check: {game_vars.ne_armor()}")
-                if game_vars.ne_armor() == 255:
-                    rng_track.print_manip_info()
-                    logger.manip(memory.main.rng_array_from_index(index=13, array_len=10))
-                    # memory.main.wait_frames(300)
-                    return
+                if battle.boss.biran_yenke():
+                    logger.warning(f"NE Armor check: {game_vars.ne_armor()}")
+                    if game_vars.ne_armor() == 255:
+                        rng_track.print_manip_info()
+                        logger.manip(memory.main.rng_array_from_index(index=13, array_len=10))
+                        # memory.main.wait_frames(300)
+                        return
+                else:
+                    return to_the_ronso(checkpoint=6)
                 
             elif memory.main.diag_skip_possible() and not game_vars.story_mode():
                 xbox.tap_confirm()
@@ -322,8 +319,8 @@ def climb_check_rikku():
     # For now, keep the logic simple.
     return True
 
-def climb_check_yuna():
-    if game_vars.story_mode():
+def climb_check_yuna(first_check:bool=False):
+    if first_check and game_vars.story_mode():
         return True
     if memory.main.get_yuna_slvl() < 4:
         return True
@@ -338,7 +335,7 @@ def gagazet_climb(checkpoint: int = 0):
     charge_rikku = climb_check_rikku()
 
     # yuna_needs_levels = bool(memory.main.get_slvl_yuna() <= 3)
-    yuna_needs_levels = climb_check_yuna()
+    yuna_needs_levels = climb_check_yuna(first_check=True)
     nea_equipped_start = not(charge_rikku or yuna_needs_levels)
 
     memory.main.await_control()
@@ -348,11 +345,11 @@ def gagazet_climb(checkpoint: int = 0):
 
     if nea_equipped_start:
         if game_vars.ne_armor() < 10:
-            if not memory.main.equipped_armor_has_ability(
+            if not memory.equipment.equipped_armor_has_ability(
                 char_num=game_vars.ne_armor(), ability_num=32797
             ):
                 menu.equip_armor(character=game_vars.ne_armor(), ability=32797)
-    elif game_vars.ne_armor() < 10 and memory.main.equipped_armor_has_ability(
+    elif game_vars.ne_armor() < 10 and memory.equipment.equipped_armor_has_ability(
         char_num=game_vars.ne_armor(), ability_num=32797
     ):
         menu.equip_armor(character=game_vars.ne_armor(), ability=99)
@@ -366,19 +363,25 @@ def gagazet_climb(checkpoint: int = 0):
         if memory.main.user_control():
             if checkpoint == 10 and braska_sphere:
                 checkpoint = 40
+                if game_vars.ne_armor() == 255:
+                    memory.main.set_game_speed(0)
             elif checkpoint == 44:
                 FFXC.set_neutral()
-                memory.main.wait_frames(10)
-                if memory.main.user_control():
-                    FFXC.set_movement(1,1)
-                    memory.main.wait_frames(4)
-                    FFXC.set_neutral()
+                if game_vars.ne_armor() != 255:
+                    pathing.approach_actor_by_id(20549)
+                else:
                     memory.main.wait_frames(10)
                     if memory.main.user_control():
-                        while memory.main.user_control():
-                            xbox.tap_confirm()
-                        memory.main.click_to_control()
-                        checkpoint += 1
+                        FFXC.set_movement(1,1)
+                        memory.main.wait_frames(4)
+                        FFXC.set_neutral()
+                        memory.main.wait_frames(10)
+                        if memory.main.user_control():
+                            while memory.main.user_control():
+                                xbox.tap_confirm()
+                            memory.main.click_to_control()
+                            checkpoint += 1
+                            memory.main.preferred_game_speed()
             elif checkpoint == 48:
                 checkpoint = 10
                 braska_sphere = False
@@ -454,7 +457,7 @@ def flux() -> bool:
                 FFXC.set_neutral()
                 save_sphere.touch_and_go()
                 checkpoint += 1
-            elif checkpoint == 5 and get_crest:
+            elif checkpoint == 6 and get_crest:
                 pathing.approach_actor_by_id(20482)
                 memory.main.click_to_control_3()
                 get_crest = False
@@ -603,12 +606,11 @@ def dream_old(checkpoint: int = 0):
     logger.info("Dream sequence over")
 
 
-def cave():
+def cave(checkpoint:int = 0):
     FFXC.set_neutral()
     logger.warning(f"Map: {memory.main.get_map()}")
     if memory.main.get_map() == 309:
         # Standard start point, right after Tidus nap/dream.
-        checkpoint = 0
         while memory.main.get_map() != 272:
             if memory.main.user_control():
                 if memory.main.get_map() == 309 and memory.main.get_coords()[0] > 1160:
@@ -626,41 +628,43 @@ def cave():
                 elif memory.main.menu_open():
                     xbox.tap_confirm()
         return cave()
-    elif memory.main.get_map() == 272:
-        memory.main.await_control()
-        # memory.main.wait_frames(90)
-        if pathing.distance_coords([-152,-1494]) < 30:
-            # Standard start spot, approaching from Sactuary Keeper.
+    elif checkpoint == 0:
+        if memory.main.get_map() == 272:
+            memory.main.await_control()
+            # memory.main.wait_frames(90)
+            if pathing.distance_coords([-152,-1494]) < 30:
+                # Standard start spot, approaching from Sactuary Keeper.
+                checkpoint = 0
+                logger.warning("Mark 1")
+            elif pathing.distance_coords([178,-352]) < 30:
+                # After first trial
+                checkpoint = 43
+                logger.warning("Mark 2")
+            else:
+                # After second trial
+                checkpoint = 43
+                logger.warning("Mark 3")
+        elif memory.main.get_map() == 310:
+            memory.main.await_control()
+            if pathing.distance_coords([-72,-459]) > 30:
+                # Before first trial
+                checkpoint = 8
+            else:
+                # Before second trial
+                checkpoint = 30
+        else:
+            # Default. Anything we can do with this?
             checkpoint = 0
-            logger.warning("Mark 1")
-        elif pathing.distance_coords([178,-352]) < 30:
-            # After first trial
-            checkpoint = 43
-            logger.warning("Mark 2")
-        else:
-            # After second trial
-            checkpoint = 43
-            logger.warning("Mark 3")
-    elif memory.main.get_map() == 310:
-        memory.main.await_control()
-        if pathing.distance_coords([-72,-459]) > 30:
-            # Before first trial
-            checkpoint = 8
-        else:
-            # Before second trial
-            checkpoint = 30
-    else:
-        # Default. Anything we can do with this?
-        checkpoint = 0
+    
     if game_vars.ne_armor() in range(7):
-        if not memory.main.equipped_armor_has_ability(
+        if not memory.equipment.equipped_armor_has_ability(
             char_num=game_vars.ne_armor(), ability_num=0x801D
         ):
             menu.equip_armor(character=game_vars.ne_armor(), ability=0x801D)
 
     memory.main.await_control()
     logger.info(f"Gagazet cave section: {checkpoint}")
-    memory.main.wait_frames(90)
+    # memory.main.wait_frames(90)
 
     power_needed = 6
     while memory.main.get_map() != 311:
@@ -817,8 +821,8 @@ def cave():
                         battle.main.flee_all()
                 else:
                     battle.main.flee_all()
-            elif memory.main.game_over():
-                return False
+                if memory.main.game_over():
+                    return checkpoint
             elif memory.main.menu_open():
                 xbox.tap_confirm()
             elif checkpoint == 6 or checkpoint == 54:
@@ -829,7 +833,9 @@ def cave():
                     xbox.tap_confirm()
 
     xbox.click_to_battle()
-    return battle.boss.s_keeper()
+    if battle.boss.s_keeper():
+        return 999
+    return 44
 
 
 def wrap_up():
@@ -873,102 +879,130 @@ def wrap_up():
                 xbox.tap_confirm()
 
     # Resting point before Zanarkand
+    logger.debug("Camp")
     FFXC.set_neutral()
     memory.main.await_control()
-    memory.main.wait_frames(30 * 0.07)
+    memory.main.wait_frames(20)
 
-    if not game_vars.csr():
-        FFXC.set_movement(0, 1)  # Start of the sadness cutscene.
-        memory.main.await_event()
-        FFXC.set_neutral()
+    last = 999
+    next = 999
+    credits = False
+    next = memory.main.get_map()
+    while next != 363:
+        if last != next:
+            logger.debug(f"Map change: {next}")
+            last=next
+        if next == 132:
+            if memory.main.get_coords()[1] > 160:
+                pathing.set_movement([-31,155])
+            else:
+                pathing.set_movement([-5,75])
+        if memory.main.user_control():
+            FFXC.set_movement(0, 1)
+        else:
+            FFXC.set_neutral()
+            if (
+                next == 132 and
+                not credits and
+                memory.main.get_story_progress() == 2700
+            ):
+                credits = True
+                sleep_time = 4
+                logger.info("Sadness cutscene")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("This is gunna be a while.")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Maybe you should go get a drink or something.")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Like... what even is this???")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("I just")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("I just can't")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Do you realize that some poor soul")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("not only wrote the entire program for this by himself")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("And then wasted ten minutes to put in this ridiculous dialog?")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Talk about not having a life.")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "Ah well, still have some time. Might as well shout out a few people."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "First and most importantly, my wife for putting up with me "
+                    + " for two years through this project.",
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("My wife is the best!")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Next, DwangoAC. He encouraged me to write my own code to do this.")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "And he put together the TASbot community which has been hugely helpful."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Shout out to DwangoAC and the TASbot Community. You guys rock!!!")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "Specifically from the TASbot Community, Inverted "
+                    + "wrote the pathing logic for the Egg Hunt section.",
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("You will see Inverted's work right before the final bosses.")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Next, some people from the FFX speedrunning community.")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "CrimsonInferno, current world record holder for this category. "
+                    + "Dude knows everything about this run!"
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "Crimson re-wrote a great many boss fights for this project. "
+                    + "From Spherimorph to Evrae Altana, and probably more."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "Also, 'Rossy__' from the same community. "
+                    + "Rossy helped me find a great many things in memory."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "He also taught me a number of things about memory scans, pointers, etc. "
+                    + "Dude is super smart."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("Peppy too. He has found a few key things in memory too.")
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "And last, Mr Tyton from the FFX speedrun community "
+                    + "has re-written many pieces of my code."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "He has also done a lot of optimizations I just couldn't get back to."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info(
+                    "Legitimately Tyton pushed this project from decent towards "
+                    + "excellent when I was running out of steam."
+                )
+                memory.main.wait_frames(30 * sleep_time)
+                logger.info("OK that wraps it up for this bit. I'll catch you when it's done.")
+        next = memory.main.get_map()
 
-        sleep_time = 4
-        logger.info("Sadness cutscene")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("This is gunna be a while.")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Maybe you should go get a drink or something.")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Like... what even is this???")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("I just")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("I just can't")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Do you realize that some poor soul")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("not only wrote the entire program for this by himself")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("And then wasted ten minutes to put in this ridiculous dialog?")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Talk about not having a life.")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "Ah well, still have some time. Might as well shout out a few people."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "First and most importantly, my wife for putting up with me "
-            + " for two years through this project.",
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("My wife is the best!")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Next, DwangoAC. He encouraged me to write my own code to do this.")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "And he put together the TASbot community which has been hugely helpful."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Shout out to DwangoAC and the TASbot Community. You guys rock!!!")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "Specifically from the TASbot Community, Inverted "
-            + "wrote the pathing logic for the Egg Hunt section.",
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("You will see Inverted's work right before the final bosses.")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Next, some people from the FFX speedrunning community.")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "CrimsonInferno, current world record holder for this category. "
-            + "Dude knows everything about this run!"
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "Crimson re-wrote a great many boss fights for this project. "
-            + "From Spherimorph to Evrae Altana, and probably more."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "Also, 'Rossy__' from the same community. "
-            + "Rossy helped me find a great many things in memory."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "He also taught me a number of things about memory scans, pointers, etc. "
-            + "Dude is super smart."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("Peppy too. He has found a few key things in memory too.")
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "And last, Mr Tyton from the FFX speedrun community "
-            + "has re-written many pieces of my code."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "He has also done a lot of optimizations I just couldn't get back to."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info(
-            "Legitimately Tyton pushed this project from decent towards "
-            + "excellent when I was running out of steam."
-        )
-        memory.main.wait_frames(30 * sleep_time)
-        logger.info("OK that wraps it up for this bit. I'll catch you when it's done.")
-        memory.main.wait_frames(30 * sleep_time)
+    logger.info("End of Gagazet section.")
 
-        memory.main.click_to_control()
-        logger.info("OMG finally! Let's get to it! (Do kids say that any more?)")
+    # if not game_vars.csr():
+    #     FFXC.set_movement(0, 1)  # Start of the sadness cutscene.
+    #     memory.main.await_event()
+    #     FFXC.set_neutral()
+
+    #     memory.main.wait_frames(30 * sleep_time)
+
+    #     memory.main.click_to_control()
+    #     logger.info("OMG finally! Let's get to it! (Do kids say that any more?)")

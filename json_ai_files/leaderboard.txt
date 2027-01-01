@@ -1,13 +1,13 @@
 RNG Seed Leaderboard, Real-time minus Blitzball
-   1: 255,  2:58:33 (standard) (100%)
-   2:  67,  2:58:43 (standard) (100%)
-   3: 160,  2:58:46 (standard) (100%)
-   4: 224,  2:59:09 (standard) (100%)
-   5:  39,  2:59:19 (standard) (100%)
-   6:  45,  2:59:25 (standard) (100%)
-   7:  69,  2:59:40 (standard) (100%)
-   8: 157,  2:59:48 (standard) (100%)
-   9: 173,  2:59:57 (standard) (100%)
-  10:  47,  3:00:00 (standard) (100%)
-standard variant completion progress: 97.27%
-Suggested seeds: ['213', '114', '183', '52', '41']
+   1: 255,  2:58:33 
+   2:  67,  2:58:43 
+   3: 160,  2:58:46 
+   4: 224,  2:59:09 
+   5:  39,  2:59:19 
+   6:  45,  2:59:25 
+   7: 173,  2:59:36 
+   8:  69,  2:59:40 
+   9: 157,  2:59:48 
+  10:  47,  3:00:00 
+standard variant completion progress: 100.0%
+Suggested seeds: []

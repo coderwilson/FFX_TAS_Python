@@ -3,6 +3,7 @@ import logging
 import battle.main
 import logs
 import memory.main
+import memory.equipment
 import menu
 import pathing
 import rng_track
@@ -230,9 +231,10 @@ def drop_hunt():
                 if memory.main.game_over():
                     return False
                 memory.main.click_to_control_3()
+                memory.equipment.refresh_equipment()
                 memory.main.update_formation(Tidus, Rikku, Auron, full_menu_close=False)
                 battle.main.heal_up(full_menu_close=False)
-                memory.main.check_nea_armor()
+                memory.equipment.check_nea_armor()
                 next_green(report=True)
                 if game_vars.ne_armor() == 255:
                     if next_green() and not go_green:

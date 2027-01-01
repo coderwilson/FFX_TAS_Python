@@ -48,8 +48,8 @@
 		"sticky": "True"
 	},
 	"mrr_-_valley": {
-		"first_battle": 62,
-		"last_battle": 63,
+		"first_battle": 301,
+		"last_battle": 304,
 		"return_direction": "f",
 		"return_start": 63,
 		"sphere": 63,
@@ -194,7 +194,7 @@
 	"inside_sin_(front)": {
 		"first_battle": 41,
 		"last_battle": 42,
-		"return_direction": "f",
+		"return_direction": "b",
 		"return_start": 42,
 		"sphere": 41,
 		"sticky": "True"
@@ -207,11 +207,19 @@
 		"sphere": 41,
 		"sticky": "True"
 	},
-	"omega_ruins_(lower)": {
+	"omega_ruins_(backup-lower)": {
 		"first_battle": 23,
 		"last_battle": 24,
 		"return_direction": "b",
 		"return_start": 23,
+		"sphere": 0,
+		"sticky": "False"
+	},
+	"omega_ruins_(lower)": {
+		"first_battle": 0,
+		"last_battle": 1,
+		"return_direction": "b",
+		"return_start": 0,
 		"sphere": 0,
 		"sticky": "False"
 	},

@@ -2,7 +2,7 @@
 	"black_element": {
 		"num": 67,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -10,7 +10,7 @@
 	"spirit": {
 		"num": 96,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -18,7 +18,7 @@
 	"halma": {
 		"num": 101,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -26,7 +26,7 @@
 	"master_coeurl": {
 		"num": 74,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -34,7 +34,7 @@
 	"floating_death": {
 		"num": 102,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -42,7 +42,7 @@
 	"demonolith": {
 		"num": 75,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -50,7 +50,7 @@
 	"wraith": {
 		"num": 97,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -58,7 +58,7 @@
 	"puroboros": {
 		"num": 95,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10
@@ -66,7 +66,7 @@
 	"machea": {
 		"num": 103,
 		"zone1": "omega_ruins_(lower)",
-		"zone2": "omega_ruins_(upper)",
+		"zone2": "none",
 		"zone3": "none",
 		"prio": 10,
 		"need": 10

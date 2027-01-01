@@ -23,6 +23,7 @@ class AllVars:
         self.skip_cutscene_flag = True
         self.force_blitz_win = False
         self.blitz_loop = False
+        self.blitz_games_completed = 0
         self.battle_speedup = False
         self.ml_heals_val = False
         self.run_modifier_val = "standard"
@@ -60,6 +61,8 @@ class AllVars:
             False
             ]
         self.plat_test_mode = False
+        self.plat_skip_blitzball = False
+        self.preferred_booster_speed = 0
 
         # === Future functions / foundations ===
         self.kilika_skip = True
@@ -155,6 +158,12 @@ class AllVars:
         # at a lower rate of speed. Very rarely used.
         self.artificial_pauses = config_vars.get("artificial_pauses", False)
 
+    def booster_speed(self):
+        return self.preferred_booster_speed
+
+    def set_booster_speed(self, value:int):
+        self.preferred_booster_speed = value
+
     def set_plat_test_mode(self):
         self.plat_test_mode = True
 
@@ -164,8 +173,20 @@ class AllVars:
     def plat_triple_ap_check(self):
         return self.plat_triple_ap
     
-    def plat_triple_ap_update(self, pos):
-        self.plat_triple_ap[pos] = True
+    def plat_triple_ap_reset(self, char):
+        self.plat_triple_ap[char] = False
+    
+    def plat_triple_ap_update(self, pos, value:int=1):
+        if value == 1:
+            self.plat_triple_ap[pos] = True
+        else:
+            self.plat_triple_ap[pos] = False
+
+    def plat_check_skip_blitz(self):
+        return self.plat_skip_blitzball
+    
+    def plat_set_skip_blitzball(self):
+        self.plat_skip_blitzball = True
 
     def ml_heals(self):
         return self.ml_heals_val
@@ -203,6 +224,9 @@ class AllVars:
     def create_saves(self):
         return self.generate_saves
 
+    def recreate_saves(self):
+        self.generate_saves = True
+
     def accessibility_vars(self):
         return [
             self.skip_cutscene_flag,
@@ -217,11 +241,9 @@ class AllVars:
 
     def activate_story_mode(self):
         self.skip_cutscene_flag = False
-        self.generate_saves = True
 
     def deactivate_story_mode(self):
         self.skip_cutscene_flag = True
-        self.generate_saves = False
 
     def use_legacy_soundtrack(self):
         return self.legacy_soundtrack
@@ -284,6 +306,10 @@ class AllVars:
     def set_loop_blitz(self, value):
         self.blitz_loop = value
 
+    def loop_blitz_count(self):
+        self.blitz_games_completed += 1
+        return self.blitz_games_completed
+
     def loop_seeds(self):
         return self.force_loop
 
@@ -325,7 +351,6 @@ class AllVars:
 
     def nemesis_set(self, value):
         self.nemesis_value = value
-        #self.generate_saves = True
         
     def platinum(self):
         return self.platinum_percent_value

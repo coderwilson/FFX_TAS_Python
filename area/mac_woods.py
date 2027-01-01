@@ -182,6 +182,7 @@ def arrival(rikku_charged):
 
 def lake_road():
     logger.info("Lake road")
+    write_big_text("")
     memory.main.await_control()
     while not pathing.set_movement([174, -96]):
         pass
@@ -383,6 +384,8 @@ def lake():
     checkpoint = 0
     battle_count = 0
     max_battles = 5
+    if str(memory.main.rng_seed()) == 134:
+        max_battles = 15
     get_primer = game_vars.platinum()
     while memory.main.get_encounter_id() != 194:
         if memory.main.user_control():
@@ -405,12 +408,14 @@ def lake():
                 if memory.main.get_speed() < 5:
                     logger.warning("LOW SPEED SPHERES!!! Start")
                     battle.main.mac_lake_recover()
+                    battle_count += 1
                     if memory.main.get_speed() >= 5:
+                        memory.main.update_formation(Tidus, Kimahri, Lulu)
+                    elif battle_count >= max_battles:
                         memory.main.update_formation(Tidus, Kimahri, Lulu)
                     else:
                         memory.main.update_formation(Tidus, Yuna, Rikku)
                     logger.warning("LOW SPEED SPHERES!!! End")
-                    battle_count += 1
                 elif memory.main.get_encounter_id() != 194:
                     battle.main.flee_all()
                 memory.main.wait_frames(3)

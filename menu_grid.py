@@ -241,6 +241,8 @@ def coords_movement(dest):
 
 def move_first():
     logger.debug(f"move first - {s_grid_cursor_coords()}")
+    if not memory.main.s_grid_active():
+        return False
     counter = 0
     while not move_active():
         if first_position():
@@ -561,7 +563,10 @@ def move_and_quit():
 
 
 def use_and_quit():
-    memory.main.wait_frames(30 * 0.1)
+    logger.debug(f"use_and_quit - {s_grid_cursor_coords()}")
+    memory.main.wait_frames(3)
+    if not memory.main.s_grid_active():
+        return True
     if not first_position() and not move_use_menu():
         xbox.menu_b()
     while memory.main.s_grid_active():

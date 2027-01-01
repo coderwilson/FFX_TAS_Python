@@ -231,8 +231,7 @@ class KilikaTrials(AreaMovementBase):
         72: [-8,172],
         73: [-17,187],
         74: [-7,188],
-        75: [-7,188],
-        76: [-7,188],
+        75: [-4,187],
         # Push east towards hidden room
         78: [42,177],
         79: [50,172],

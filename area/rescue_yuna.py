@@ -33,18 +33,33 @@ def pre_evrae():
             return
         xbox.tap_b()
     memory.main.wait_frames(2)
+    memory.main.preferred_game_speed()
     logger.info("Starting first Airship section")
     #rng_track.print_manip_info()
     logger.manip(f"Evrae attack prediction: {rng_track.evrae_targets()}")
     checkpoint = 0
+    last_coords = [0,0]
     while checkpoint < 19:
         if memory.main.user_control():
             if checkpoint < 4 and memory.main.get_map() == 265:
                 memory.main.await_control()
                 memory.main.click_to_event_temple(7,story_mode_dialog=True)
                 checkpoint = 4
+            elif checkpoint == 8:
+                coords = memory.main.get_coords()
+                if coords != last_coords:
+                    logger.manip(coords)
+                    last_coords = coords
+                if coords[1] > 389:
+                    checkpoint += 1
+                elif coords[0] < -242.5:
+                    FFXC.set_movement(1,1)
+                elif coords[0] > -242.1:
+                    FFXC.set_movement(-1,1)
+                else:
+                    FFXC.set_movement(0,1)
             elif checkpoint == 9:
-                memory.main.click_to_event_temple(7,story_mode_dialog=True)
+                memory.main.click_to_event_temple(0,story_mode_dialog=True)
                 checkpoint += 1
             elif checkpoint == 13:
                 save_sphere.touch_and_go()
@@ -89,7 +104,7 @@ def guards():
     memory.main.wait_frames(2)
 
     guard_num = 1
-    while memory.main.get_map() != 182:
+    while guard_num < 6:
         if memory.main.user_control():
             if memory.main.get_map() == 180:
                 memory.main.click_to_event_temple(6,story_mode_dialog=True)  # Take the spiral lift down
@@ -129,33 +144,70 @@ def guards():
                 xbox.tap_b()
     logger.info("--- End of Bevelle guards")
     write_big_text("")
+    memory.main.set_game_speed(0)
 
-    checkpoint = 0
     get_primer = game_vars.platinum()
-    while checkpoint < 8:
+    pathing_done = False
+    while not pathing_done:
         if memory.main.user_control():
-            # Map changes
-            if checkpoint < 2 and memory.main.get_map() == 182:
-                checkpoint = 2
-            # General pathing
-            elif checkpoint == 6 and get_primer:
-                pathing.primer()
-                get_primer = False
-            elif pathing.set_movement(BevellePreTrials.execute(checkpoint)):
-                checkpoint += 1
-                logger.debug(f"Checkpoint {checkpoint}")
-        else:
-            FFXC.set_neutral()
-            if memory.main.diag_skip_possible() and not game_vars.story_mode():
-                xbox.tap_b()
+            map = memory.main.get_map()
+            if map == 305:
+                pathing.set_movement([1,-70])
+            elif map == 180:
+                pathing.approach_coords([85,-3])
+            elif map == 181:
+                if memory.main.get_coords()[0] > -100:
+                    pathing.set_movement([-105,1])
+                else:
+                    pathing.set_movement([-130,1])
+            elif map == 182:
+                coords = memory.main.get_coords()
+                if coords[0] < 25:
+                    if coords[1] < -50:
+                        pathing.set_movement([2,-45])
+                    else:
+                        pathing.set_movement([35,-15])
+                elif coords[0] < 60:
+                    pathing.set_movement([65,-20])
+                elif coords[1] < -5:
+                    pathing.set_movement([80,5])
+                elif get_primer:
+                    pathing.primer()
+                    get_primer = False
+                elif coords[1] < 120:
+                    pathing.set_movement([80,125])
+                elif coords[1] < 170:
+                    pathing.set_movement([65,180])
+                else:
+                    pathing_done = True
 
-            # Map changes
-            elif checkpoint < 2 and memory.main.get_map() == 182:
-                checkpoint = 2
+        #     # Map changes
+        #     if checkpoint < 2 and memory.main.get_map() == 182:
+        #         checkpoint = 2
+        #     # General pathing
+        #     elif checkpoint == 6 and get_primer:
+        #         pathing.primer()
+        #         get_primer = False
+        #     elif pathing.set_movement(BevellePreTrials.execute(checkpoint)):
+        #         checkpoint += 1
+        #         logger.debug(f"Checkpoint {checkpoint}")
+        # else:
+        #     FFXC.set_neutral()
+        #     if memory.main.diag_skip_possible() and not game_vars.story_mode():
+        #         xbox.tap_b()
+
+        #     # Map changes
+        #     elif checkpoint < 2 and memory.main.get_map() == 182:
+        #         checkpoint = 2
+    memory.main.preferred_game_speed()
 
 
 def trials():
     logger.info("Starting Bevelle trials section.")
+    
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
 
     checkpoint = 0
     while checkpoint < 53:
@@ -452,6 +504,8 @@ def trials():
                 FFXC.set_neutral()
 
     FFXC.set_neutral()
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
 
 
 def trials_end():
@@ -532,9 +586,9 @@ def via_purifico():
             new_position = memory.main.get_coords()
 
             if checkpoint == 1 and create_save:
-                save_sphere.touch_and_save(
-                    save_num=64, game_state="rescue_yuna", step_count=3
-                )
+                # save_sphere.touch_and_save(
+                #     save_num=64, game_state="rescue_yuna", step_count=3
+                # )
                 create_save = False
             if pathing.set_movement(path[checkpoint]):
                 travel_distance += p2p_distance(last_position,new_position)
@@ -650,7 +704,6 @@ def via_purifico():
     return True
 
 
-# TODO: Switch to using pathing instead, if possible
 def evrae_altana():
     path = [
         [1641,-1656],
@@ -794,25 +847,20 @@ def natus_formation(battles: int = 0, full_menu_close: bool = True):
 
 def seymour_natus():
     memory.main.click_to_control()
-    # start_count = game_vars.get_rescue_count()
-    # if start_count == 0:
-    #     start_count = 3
-    #     game_vars.set_rescue_count(value=start_count)
+    level_need = 0
+    if game_vars.get_blitz_win():
+        level_need = menu.seymour_natus_blitz_win()
+    else:
+        level_need = menu.seymour_natus_blitz_loss()
 
-    delay_grid = True
-    level_need = 9 if game_vars.get_blitz_win() else 10
+
     if game_vars.story_mode():
         memory.main.update_formation(Tidus, Rikku, Auron, full_menu_close=False)
+        game_vars.reset_rescue_count()
     else:
         memory.main.update_formation(Tidus, Yuna, Auron, full_menu_close=False)
-    if memory.main.get_yuna_slvl() >= level_need:
-        delay_grid = False
-    if game_vars.get_blitz_win():
-        menu.seymour_natus_blitz_win()
-    else:
-        menu.seymour_natus_blitz_loss()
+    
     memory.main.close_menu()
-    #logger.manip(memory.main.rng_array_from_index(index=10, array_len=30))
 
     save_sphere.touch_and_go()
     rng_track.purifico_to_nea(stage=1)
@@ -822,7 +870,7 @@ def seymour_natus():
             if memory.main.get_coords()[1] < 260 and game_vars.get_rescue_count() < 4:
                 pathing.set_movement([2, memory.main.get_coords()[1] + 50])
                 memory.main.wait_frames(30)
-            elif delay_grid and memory.main.get_coords()[1] < 260:
+            elif level_need >= 1 and memory.main.get_coords()[1] < 260:
                 pathing.set_movement([2, memory.main.get_coords()[1] + 50])
                 memory.main.wait_frames(30)
             else:
@@ -843,16 +891,19 @@ def seymour_natus():
                     battle.main.calm_impulse()
                     game_vars.add_rescue_count()
                 else:
+                    delay_grid = bool(
+                        memory.main.get_yuna_slvl() < level_need or
+                        game_vars.get_rescue_count() < 4
+                    )
                     battle.main.highbridge_rescue_battle(delay_grid=delay_grid)
-
                 if game_vars.story_mode() and game_vars.get_rescue_count() < 4:
                     memory.main.update_formation(Tidus, Rikku, Auron, full_menu_close=False)
                 else:
                     memory.main.update_formation(Tidus, Yuna, Auron, full_menu_close=False)
                 battle.main.heal_up(full_menu_close=True)
-                if delay_grid and memory.main.get_yuna_slvl() >= 2:
-                    delay_grid = False
-                    menu.seymour_natus_recovery()
+                if level_need >= 1 and memory.main.get_yuna_slvl() >= level_need:
+                    level_need = menu.seymour_natus_recovery()
+                    # should always get back zero.
                 logger.warning(f"Rescue count check: {game_vars.get_rescue_count()}")
             elif memory.main.battle_wrap_up_active():
                 xbox.tap_confirm()

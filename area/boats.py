@@ -199,8 +199,11 @@ def ss_winno_2(checkpoint = 0):
                 memory.main.click_to_event_temple(2)
                 checkpoint += 1
             elif checkpoint < 11 and memory.main.get_story_progress() == 385:
-                checkpoint = 11
+                logger.info("Ready for Jecht Shot (A)")
+                jecht_shot()
+                checkpoint = 12
             elif checkpoint == 11:
+                logger.info("Ready for Jecht Shot (C)")
                 jecht_shot()
                 checkpoint += 1
             elif pathing.set_movement(BoatsWinno.execute(checkpoint)):
@@ -249,7 +252,7 @@ def jecht_shot_success():
 
 def jecht_shot(learn_shot:bool=False):
     # Jecht shot tutorial
-    logger.info("Ready for Jecht Shot")
+    logger.info("Ready for Jecht Shot (B)")
     if game_vars.story_mode():
         memory.main.click_to_diag_progress(89)
         while memory.main.diag_progress_flag() != 97:

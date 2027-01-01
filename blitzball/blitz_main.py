@@ -4,7 +4,7 @@ import logging
 import datetime
 import rng_track
 logger = logging.getLogger(__name__)
-from json_ai_files.write_seed import write_big_text
+from json_ai_files.write_seed import write_big_text, write_custom_message
 import memory.main
 
 from json_ai_files.write_seed import write_blitz_results
@@ -55,8 +55,18 @@ def general_game(
     buffer_fast = 10
     buffer_slow = 60
     set_blitzers = first_match
+    # write_big_text("")
+    season_success = False
+    blitz_state.win_by = 2
 
-    while True:  # End of Blitz
+    if not tourney:
+        gap = report_season_standings(return_standings=True)
+        if gap == 2:
+            blitz_state.win_by = 0
+        elif gap == 3:
+            blitz_state.win_by = -1
+
+    while memory.main.get_map() not in [194,374,123]:  # End of Blitz
         try:
             clock = game_clock()
             if last_phase != blitz_state.current_stage and clock > 0 and clock < 300:
@@ -89,19 +99,7 @@ def general_game(
             elif get_map() == 212:
                 logger.info("Match summary screen")
                 FFXC.set_neutral()
-                # Match summary screens
-                if diag_progress_flag() == 113:
-                    if cursor_1() != 0:  # Continue or quit?
-                        wait_frames(10)
-                        xbox.menu_up()
-                        wait_frames(3)
-                    else:
-                        wait_frames(10)
-                        xbox.menu_b()
-                        wait_frames(90)
-                        return True
-                else:
-                    xbox.menu_b()
+                blitz_wrap_up()
                     
             elif get_map() == 347:
                 FFXC.set_neutral()
@@ -165,11 +163,13 @@ def general_game(
                         wait_frames(buffer_fast)
                         xbox.tap_confirm()  # Datto
                         wait_frames(buffer_fast)
-                        xbox.tap_confirm()  # Letty
-                        wait_frames(buffer_fast)
                         if set_blitzers:
                             xbox.menu_up()
                         xbox.tap_confirm()  # Ropp
+                        wait_frames(buffer_fast)
+                        if set_blitzers:
+                            xbox.menu_down()
+                        xbox.tap_confirm()  # Brother
                         wait_frames(buffer_fast)
                         if set_blitzers:
                             xbox.menu_up()
@@ -236,6 +236,7 @@ def general_game(
         except Exception as x_val:
             logger.error("Caught exception in blitz memory.main.:")
             logger.exception(x_val)
+    return report_season_standings(print_obs=False)
 
 def story_first_half():
     logger.warning(f"First half started")
@@ -359,9 +360,8 @@ def blitz_engage(force_blitz_win, first_match:bool=False, tourney:bool=False, je
 
     if get_story_progress() > 700:
         logger.info(f"Engaging Post-Luca game")
-        general_game(first_match=first_match, tourney=tourney, jecht_shot=jecht_shot)
-        write_big_text("")
-        return
+        return general_game(first_match=first_match, tourney=tourney, jecht_shot=jecht_shot)
+        
     else:
         logger.info(f"First half")
         story_first_half()
@@ -373,6 +373,7 @@ def blitz_engage(force_blitz_win, first_match:bool=False, tourney:bool=False, je
 
     blitz_state.update()
     logger.info("Blitz game has completed.")
+    FFXC.set_neutral()
     split_timer()
     # Set the blitz_win flag for the rest of the run.
     logger.info(
@@ -383,7 +384,6 @@ def blitz_engage(force_blitz_win, first_match:bool=False, tourney:bool=False, je
         f"Final scores:\nAurochs: {blitz_state.own_score}\n"
         + f"Goers score: {blitz_state.opp_score}"
     )
-    FFXC.set_neutral()
     if blitz_state.own_score > blitz_state.opp_score:
         game_vars.set_blitz_win(True)
         write_blitz_results("Yes")
@@ -403,4 +403,195 @@ def blitz_engage(force_blitz_win, first_match:bool=False, tourney:bool=False, je
     return total_time
 
 
+def blitz_wrap_up(stuck_counter:int = 0, last_state:int = 0):
+    state = diag_progress_flag()
+    season_success = False
+    if get_map() != 212:
+        return True
+    if stuck_counter != 0 and state == last_state:
+        logger.warning(f"Unchanged state: {last_state} | Retry attempts {stuck_counter}/5")
+        if stuck_counter >= 5:
+            logger.warning("Attempting to proceed.")
+            xbox.tap_confirm()
+            xbox.tap_confirm()
+        else:
+            memory.main.wait_frames(15)
+            return blitz_wrap_up(stuck_counter=int(stuck_counter+1), last_state=state)
+    while state != 113:
+        logger.debug(f"{get_map()} | {state}")
+        # Match summary screens
+        if get_map() != 212:
+            return True
+        elif state in [4,9]:
+            logger.debug("In-between menus.")
+        elif state in [0,1,114]:
+            logger.debug("Level gains")
+            while diag_progress_flag() in [0,1,114] and get_map() == 212:
+                xbox.tap_confirm()
+        elif state == 115:
+            logger.debug("This Week's games (review)")
+            xbox.menu_b()
+        elif state == 10:
+            logger.debug("Season Standings")
+            while diag_progress_flag() == 10 and get_map() == 212:
+                xbox.menu_b()
+            season_success = report_season_standings()
+            logger.warning(f"Did we win the season? {season_success}")
+        elif state == 11:
+            logger.debug("Scoring Leaders")
+            xbox.menu_b()
+        elif state == 39:
+            logger.debug("Team Level")
+            xbox.menu_b()
+        elif state == 6:
+            logger.debug("A contract has expired.")
+            xbox.menu_b()
+        elif state == 7:
+            logger.debug("Contract extended.")
+            xbox.menu_b()
+        elif state == 8:
+            logger.debug("New player signed.")
+            xbox.menu_b()
+        elif state == 47:
+            logger.debug("Re-sign current player?")
+            xbox.menu_b()
+            xbox.menu_b()
+            memory.main.wait_frames(12)
+        elif state == 48:
+            logger.debug("Re-sign Duration selection!")
+            memory.main.wait_frames(6)
+            xbox.tap_left()
+            xbox.tap_up()
+            xbox.tap_up()
+            xbox.tap_confirm()
+            xbox.tap_confirm()
+        elif state == 50:
+            logger.debug("Confirm re-signing contract!")
+            xbox.tap_confirm()
+        elif state in [12,13,14,33,25,24,39]:
+            logger.debug("End of season screens!")
+            xbox.tap_confirm()
+        elif state == 27:
+            logger.debug("Unlock skill (Tech Find)")
+            memory.main.wait_frames(6)
+            xbox.tap_down()
+            xbox.tap_down()
+            xbox.tap_down()
+            xbox.tap_confirm()
+            xbox.tap_confirm()
+        elif state == 30:
+            logger.debug("Unlock skill - again - (Tech Find)")
+            memory.main.wait_frames(6)
+            xbox.tap_confirm()
+            memory.main.wait_frames(30)
+            xbox.menu_down()
+            xbox.menu_down()
+            xbox.menu_down()
+            xbox.tap_confirm()
+            xbox.tap_confirm()
+            xbox.tap_confirm()
+        elif state == 42:
+            logger.debug("Tournament Results Screen")
+            xbox.menu_b()
+        elif state == 43:
+            logger.debug("Tournament Scoring Leaders Screen")
+            xbox.menu_b()
+        elif state == 44:
+            logger.debug("Tournament Over Screen")
+            xbox.menu_b()
+        elif state in [45,31]:
+            logger.debug("Tournament wrap up")
+            xbox.menu_b()
+        elif state == 34:
+            logger.debug("Other")
+            xbox.menu_b()
+        else:
+            logger.debug(f"Unknown screen: {state}")
+            memory.main.wait_frames(3)
+            return blitz_wrap_up(stuck_counter=1, last_state=state)
+            
+        state = diag_progress_flag()
+    logger.debug("Ready to select 'Continue' or 'Back'")
 
+    while get_map() == 212:
+        logger.debug(f"{get_map()} | {state} | {cursor_1()}")
+        if memory.main.diag_skip_possible():
+            if cursor_1() != 0:  # Continue or quit?
+                xbox.menu_up()
+            else:
+                if cursor_1() == 0:
+                    xbox.menu_b()
+
+    return season_success
+
+def report_season_standings(print_obs: bool = True, return_standings: bool = False):
+    TEAM_NAMES = {
+        0: "Luca Goers",
+        1: "Kilika Beasts",
+        2: "Al Bhed Psyches",
+        3: "Ronso Fangs",
+        4: "Guado Glories",
+        5: "Besaid Aurochs",
+    }
+
+    standings = []
+
+    for team_id, team_name in TEAM_NAMES.items():
+        # Read wins, losses, and total games played using the discovered offsets
+        wins = memory.main.blitz_tourney_wins(team_id)
+        losses = memory.main.blitz_tourney_losses(team_id)
+        games_played = memory.main.blitz_completed_games()
+
+        # Derive draws and points (3 for win, 1 for draw)
+        draws = max(0, games_played - (wins + losses))
+        points = (wins * 3) + (draws * 1)
+
+        standings.append({
+            "id": team_id,
+            "name": team_name,
+            "wins": wins,
+            "losses": losses,
+            "draws": draws,
+            "points": points,
+            "games_played": games_played,
+        })
+
+    # Sort teams based on points descending (tied teams require no explicit subsorting)
+    standings.sort(key=lambda x: x["points"], reverse=True)
+
+    # Create formatted text report for the stream overlay
+    report_str = "Season standings:\nTeam            Wins    Loss    Draw    Points\n"
+    for team in standings:
+        report_str += f"{team['name']:<15} {team['wins']:<7} {team['losses']:<7} {team['draws']:<7} {team['points']}\n"
+    report_str += f"Total games played: {games_played}"
+    if print_obs:
+        logger.debug(report_str)
+        write_big_text(report_str)
+        # write_custom_message(report_str)
+
+    max_points = standings[0]["points"]
+    aurochs_team = next((team for team in standings if team["id"] == 5), None)
+    aurochs_points = aurochs_team["points"] if aurochs_team else 0
+
+    # Lead over the highest rival (positive = ahead, 0 = tied, negative = behind)
+    rival_teams = [team for team in standings if team["id"] != 5]
+    top_rival_points = rival_teams[0]["points"] if rival_teams else aurochs_points
+    points_ahead = aurochs_points - top_rival_points
+
+    if print_obs:
+        logger.warning(
+            f"Max points: {max_points} | Aurochs points: {aurochs_points} | Points ahead: {points_ahead}"
+        )
+
+    if return_standings:
+        return aurochs_points - top_rival_points
+
+    if games_played == 10:
+        victory_bool = bool(aurochs_points >= max_points)
+        if print_obs:
+            logger.warning(f"Victory state: {victory_bool}")
+            memory.main.wait_frames(60)
+        return victory_bool
+
+    logger.warning(f"Games Played: {games_played}")
+    return False

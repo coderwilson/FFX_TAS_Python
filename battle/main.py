@@ -5,7 +5,6 @@ from tqdm.contrib.logging import logging_redirect_tqdm
 
 import battle.utils
 import logs
-import manip_planning.baaj_to_tros
 import memory.main
 import rng_track
 import screen
@@ -38,6 +37,7 @@ from area.dream_zan import split_timer
 from json_ai_files.write_seed import write_big_text
 from gamestate import game
 import memory.unlocks
+import reset
 
 game_vars = vars.vars_handle()
 
@@ -280,6 +280,8 @@ def revive_target(item_num=6, target=0):
     while memory.main.other_battle_menu():
         xbox.tap_b()
 
+    limit = 20
+    count = 0
     # Select target - default to Tidus
     if memory.main.battle_target_id() != target:
         while memory.main.battle_target_id() != target:
@@ -293,7 +295,13 @@ def revive_target(item_num=6, target=0):
                 if memory.main.battle_target_id() >= 20:
                     xbox.tap_down()
                     direction = "l"
+            count += 1
+            if count > limit:
+                for _ in range(15):
+                    xbox.menu_a()
+                return False
     tap_targeting()
+    return True
 
 
 def revive_all():
@@ -476,7 +484,7 @@ def kilika_woods(valefor_charge=True, best_charge: int = 99, next_battle=[]):
                 elif turn_counter > 7:
                     flee_all()
                     break
-                elif screen.faint_check():
+                elif faint_check():
                     revive()
                 elif Kimahri.is_turn() or Lulu.is_turn():
                     if 1 not in memory.main.get_active_battle_formation():
@@ -632,7 +640,7 @@ def kilika_woods(valefor_charge=True, best_charge: int = 99, next_battle=[]):
                 elif turn_counter > 7:
                     flee_all()
                     break
-                elif screen.faint_check():
+                elif faint_check():
                     revive()
                 elif memory.main.get_speed() >= 16:
                     flee_all()
@@ -744,7 +752,7 @@ def luca_workers():
     while memory.main.battle_active():  # AKA end of battle screen
         if memory.main.turn_ready():
             if Kimahri.is_turn() or Tidus.is_turn():
-                if screen.faint_check() >= 1:
+                if faint_check() >= 1:
                     revive()
                 else:
                     CurrentPlayer().defend()
@@ -768,7 +776,7 @@ def luca_workers_2(early_haste):
         pass
     while memory.main.battle_active():  # AKA end of battle screen
         if memory.main.turn_ready():
-            if screen.faint_check() >= 1:
+            if faint_check() >= 1:
                 revive()
             elif early_haste >= 1:
                 if Tidus.is_turn() and not hasted:
@@ -1044,7 +1052,7 @@ def after_blitz_3_late_haste(early_haste):
         pass
     while not memory.main.battle_wrap_up_active():
         if memory.main.turn_ready():
-            if screen.faint_check() > 0:
+            if faint_check() > 0:
                 revive()
             elif wakka_dark and Wakka.is_turn():
                 use_skill(0)
@@ -1180,7 +1188,7 @@ def mrr_battle(status):
     if hp_total < 1800 and status[5] != 2:
         logger.info("--- We got ambushed. Not going to attempt to recover.")
         flee_all()
-    elif screen.faint_check() >= 1:
+    elif faint_check() >= 1:
         logger.info("--- Character is dead from the start of battle -> Escaping")
         flee_all()
     elif check_petrify():
@@ -1443,7 +1451,7 @@ def mrr_battle(status):
                         flee_all()
                     elif Tidus.is_turn():
                         Tidus.flee()
-                    elif screen.faint_check() >= 1:
+                    elif faint_check() >= 1:
                         buddy_swap(Tidus)
                         flee_all()
                     elif Kimahri.is_turn():
@@ -1620,11 +1628,12 @@ def djose(battle_count=0):
         logger.info("I have no memory of this seed. (C)")
     encounter_id = get_encounter_id()
     logger.info(f"Fight start: Djose road {encounter_id}")
-    while not (
-        memory.main.game_over() or
-        memory.main.battle_wrap_up_active() or
-        memory.main.user_control()
-    ):  # AKA end of battle screen
+    # while not (
+    #     memory.main.game_over() or
+    #     memory.main.battle_wrap_up_active() or
+    #     memory.main.user_control()
+    # ):  # AKA end of battle screen
+    while memory.main.battle_active():
         if memory.main.turn_ready():
             if Kimahri.is_overdrive_learned("stone breath"):  # Stone Breath already learned
                 logger.info("Djose: Stone breath already learned.")
@@ -1864,14 +1873,15 @@ def thunder_plains(section, battle_count: int = 0):
     else:  # Nothing useful this battle. Moving on.
         flee_all()
     logger.info("Battle is ended - Thunder Plains")
+    if memory.main.game_over():
+        seed_str = str(memory.main.rng_seed())
+        avina_memory.add_battle_to_memory(
+            seed=seed_str, area="t_plains_heals", battle_num=battle_count - 1
+        )
+        reset.game_over_recover()
+        return False
     while not memory.main.user_control():
-        if memory.main.game_over():
-            seed_str = str(memory.main.rng_seed())
-            avina_memory.add_battle_to_memory(
-                seed=seed_str, area="t_plains_heals", battle_num=battle_count - 1
-            )
-            return False
-        elif memory.main.battle_wrap_up_active():
+        if memory.main.battle_wrap_up_active():
             wrap_up()
     memory.main.wait_frames(2)  # Allow lightning to attemt a strike
     if memory.main.dodge_lightning(game_vars.get_l_strike()):
@@ -2213,7 +2223,7 @@ def seymour_guado_blitz_win():
                     Kimahri.overdrive(od_name="stone breath", od_array=od_array)
                 elif kimahriturns == 1:
                     CurrentPlayer().defend()
-                elif animamiss > 0 and (not missbackup or screen.faint_check() == 0):
+                elif animamiss > 0 and (not missbackup or faint_check() == 0):
                     CurrentPlayer().swap_battle_weapon()
                 else:
                     tidusposition = memory.main.get_battle_char_slot(0)
@@ -2252,7 +2262,7 @@ def seymour_guado_blitz_win():
                             revive_target(target=3)
                         else:
                             CurrentPlayer().defend()
-                elif animamiss > 0 and (not missbackup or screen.faint_check() == 0):
+                elif animamiss > 0 and (not missbackup or faint_check() == 0):
                     if kimahridead and rikku_turns == 0:
                         if rikkuposition >= 3:
                             buddy_swap(Rikku)
@@ -2279,7 +2289,7 @@ def seymour_guado_blitz_win():
                 logger.debug("Wakka turn start!")
                 if wakka_turns == 0:
                     CurrentPlayer().swap_battle_weapon()
-                elif animamiss > 0 and (not missbackup or screen.faint_check() == 0):
+                elif animamiss > 0 and (not missbackup or faint_check() == 0):
                     if kimahridead and rikku_turns == 0:
                         buddy_swap(Rikku)
                     else:
@@ -2297,11 +2307,11 @@ def seymour_guado_blitz_win():
                 logger.debug("Wakka turn, complete")
             elif Rikku.is_turn():
                 logger.debug("Rikku turn start!")
-                if screen.faint_check() == 2:
+                if faint_check() == 2:
                     revive_all()
                     missbackup = True
                     tidushaste = False
-                elif animamiss > 0 and (not missbackup or screen.faint_check() == 0):
+                elif animamiss > 0 and (not missbackup or faint_check() == 0):
                     if kimahridead and rikku_turns == 0:
                         if not memory.main.next_steal_rare(pre_advance=steal_count):
                             steal()
@@ -2358,15 +2368,8 @@ def seymour_guado_blitz_win():
         elif memory.main.diag_skip_possible():
             xbox.tap_b()
             logger.debug("Diag skip")
-    if memory.main.get_enemy_current_hp()[1] == 0:
-        split_timer()
-    while not memory.main.battle_wrap_up_active():
-        if memory.main.game_over():
-            logger.info(f"Seymour section fail! Resetting! (B)")
-            return False
-    
-    wrap_up()
-    logger.info(f"Seymour section complete! (B)")
+    if memory.main.game_over():
+        return False
     return True
 
 
@@ -2491,7 +2494,7 @@ def seymour_guado_blitz_loss():
                     else:
                         steal()
                     thrown_items += 1
-                elif animamiss > 0 and (not missbackup or screen.faint_check() == 0):
+                elif animamiss > 0 and (not missbackup or faint_check() == 0):
                     steal()
                 else:
                     tidusposition = memory.main.get_battle_char_slot(0)
@@ -2519,7 +2522,7 @@ def seymour_guado_blitz_loss():
             elif Wakka.is_turn():
                 if wakka_turns == 0:
                     CurrentPlayer().swap_battle_weapon()
-                elif animamiss > 0 and (not missbackup or screen.faint_check() == 0):
+                elif animamiss > 0 and (not missbackup or faint_check() == 0):
                     if kimahridead and rikku_turns < 2:
                         buddy_swap(Rikku)
                     else:
@@ -2536,7 +2539,7 @@ def seymour_guado_blitz_loss():
                 wakka_turns += 1
                 logger.debug("Wakka turn, complete")
             elif Rikku.is_turn():
-                if screen.faint_check() == 2:
+                if faint_check() == 2:
                     revive_all()
                     missbackup = True
                     tidushaste = False
@@ -2552,7 +2555,7 @@ def seymour_guado_blitz_loss():
                     #if tidusposition >= 3:
                     #    buddy_swap(Tidus)
                     if animamiss > 0 and (
-                        not missbackup or screen.faint_check() == 0
+                        not missbackup or faint_check() == 0
                     ):
                         steal()
                     elif animahits < 4:
@@ -2571,23 +2574,33 @@ def seymour_guado_blitz_loss():
         elif memory.main.diag_skip_possible():
             xbox.tap_b()
             logger.debug("Diag skip")
-            
-    if memory.main.get_enemy_current_hp()[1] == 0:
-        split_timer()
-    while not memory.main.battle_wrap_up_active():
-        if memory.main.game_over():
-            logger.info(f"Seymour section fail! Resetting! (B)")
-            return False
-    # wrap_up()
-    logger.info(f"Seymour section complete. (C)")
+    if memory.main.game_over():
+        return False
     return True
 
 
 def seymour_guado() -> bool:
     if game_vars.get_blitz_win():
-        return seymour_guado_blitz_win()
+        results = seymour_guado_blitz_win()
     else:
-        return seymour_guado_blitz_loss()
+        results = seymour_guado_blitz_loss()
+    
+    logger.info(f"Seymour battle complete!")
+
+    if results:  # Bool return from parent
+        split_timer()
+        while not memory.main.battle_wrap_up_active():
+            pass
+        FFXC.set_confirm()
+        while memory.main.battle_wrap_up_active():
+            pass
+        FFXC.release_confirm()
+        while not memory.main.name_aeon_ready():
+            pass
+        return True
+    else:
+        reset.game_over_recover()
+        return False
 
 
 def escape_with_xp():
@@ -2597,10 +2610,11 @@ def escape_with_xp():
     if memory.main.get_item_slot(39) < 200:
         item_to_use = 39  # Silence grenade
     
-    while not (
-        memory.main.battle_wrap_up_active() or
-        memory.main.game_over()
-    ):
+    # while not (
+    #     memory.main.battle_wrap_up_active() or
+    #     memory.main.game_over()
+    # ):
+    while memory.main.battle_active():
         if memory.main.turn_ready():
             if Tidus.is_turn():
                 if not rikku_item and item_to_use == 39:
@@ -2672,7 +2686,7 @@ def wendigo_res_heal(turn_char: int, use_power_break: int, tidus_max_hp: int):
     try:
         logger.debug("Wendigo Res/Heal function")
         party_hp = memory.main.get_battle_hp()
-        if screen.faint_check() == 2:
+        if faint_check() == 2:
             logger.debug("2 Characters are dead")
             if memory.main.get_throw_items_slot(7) < 255:
                 revive_all()
@@ -2689,7 +2703,7 @@ def wendigo_res_heal(turn_char: int, use_power_break: int, tidus_max_hp: int):
         elif party_hp[memory.main.get_battle_char_slot(0)] < tidus_max_hp:
             logger.debug("Tidus need healing")
             if fullheal(target=0, direction="l") == 0:
-                if screen.faint_check():
+                if faint_check():
                     logger.debug("No healing available so reviving instead")
                     if memory.main.get_throw_items_slot(6) < 255:
                         revive()
@@ -2697,7 +2711,7 @@ def wendigo_res_heal(turn_char: int, use_power_break: int, tidus_max_hp: int):
                         revive_all()
                 else:
                     CurrentPlayer().defend()
-        elif screen.faint_check():
+        elif faint_check():
             logger.debug("Reviving non-Tidus")
             revive()
         else:
@@ -2712,7 +2726,8 @@ def wendigo_res_heal(turn_char: int, use_power_break: int, tidus_max_hp: int):
 def zu():
     screen.await_turn()
     CurrentPlayer().attack()
-    while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    # while not (memory.main.battle_wrap_up_active() or memory.main.game_over()):
+    while memory.main.battle_active():
         if memory.main.turn_ready():
             if memory.main.party_size() <= 2:
                 if memory.unlocks.has_ability_unlocked(
@@ -2835,7 +2850,8 @@ def bikanel_battle_logic(status, sandy_fight_complete: bool = False):
         plan2 += "] before we "
         plan.replace("[]", plan2)
     else:
-        plan.replace("[]","")
+        plan.replace("[","")
+        plan.replace("]","")
     
     
     if memory.main.battle_type() == 2:
@@ -2879,7 +2895,7 @@ def bikanel_battle_logic(status, sandy_fight_complete: bool = False):
                 items = update_steal_items_desert()
                 if not Kimahri.active():
                     buddy_swap(Kimahri)
-                elif not item_thrown:
+                elif Kimahri.is_turn() and not item_thrown:
                     if items[2] >= 1:
                         item_to_use = 40
                     elif items[1] >= 1:
@@ -3219,7 +3235,7 @@ def home_1():
         tidus_haste("none")
     while memory.main.battle_active():  # AKA end of battle screen
         if memory.main.turn_ready():
-            if screen.faint_check() > 0:
+            if faint_check() > 0:
                 revive()
             elif Tidus.is_turn():
                 if throw_petrify:
@@ -3326,7 +3342,7 @@ def home_3_old():
                 use_item_slot = home_3_item()
                 use_item(use_item_slot, "none")
                 rikku_item_thrown += 1
-            elif screen.faint_check() > 0:
+            elif faint_check() > 0:
                 logger.debug("  any, revive")
                 revive()
             else:
@@ -3577,7 +3593,7 @@ def guards(group_num, sleeping_powders):
                     CurrentPlayer().defend()
 
             elif group_num == 5:
-                if screen.faint_check():
+                if faint_check():
                     revive()
                 elif Tidus.is_turn():
                     if not hasted:
@@ -4706,7 +4722,7 @@ def quick_hit(target:int = 20):
     '''
 
 
-def bribe(target:int = 20, spare_change_value:int = 10000):
+def bribe(target:int = 20, spare_change_value:int = 10000, slow_mode:bool=False):
     logger.debug("Bribe function")
     if not memory.main.main_battle_menu():
         while not memory.main.main_battle_menu():
@@ -4731,7 +4747,7 @@ def bribe(target:int = 20, spare_change_value:int = 10000):
     while memory.main.other_battle_menu():
         xbox.tap_b()  # Use the command
         
-    calculate_spare_change_movement(spare_change_value)
+    calculate_spare_change_movement(spare_change_value, slow_mode=slow_mode)
 
     while memory.main.spare_change_open():
         xbox.tap_b()
@@ -5264,6 +5280,10 @@ def use_item_new(item:int, target:int|None=None):
         logger.warning("This character does not know Use!")
         CurrentPlayer().defend()
         return
+    elif item == 41 and memory.main.get_enemy_current_hp()[0] < 9999:
+        logger.debug("No need to use shadow gems. Enemy already in range.")
+        CurrentPlayer().defend()
+        return
     logger.debug("Selecting 'Special' command")
     
     # Navigate to Special command
@@ -5551,8 +5571,11 @@ def aeon_summon(position):
     logger.debug(f"Summoning Aeon {position}")
     backup = 0
     while not memory.main.main_battle_menu():
-        pass
+        if memory.main.battle_wrap_up_active() or memory.main.game_over():
+            return
     while memory.main.battle_menu_cursor() != 23:
+        if memory.main.battle_wrap_up_active() or memory.main.game_over():
+            return
         if not Yuna.is_turn():
             return
         if memory.main.battle_menu_cursor() == 255:
@@ -5565,17 +5588,25 @@ def aeon_summon(position):
         else:
             xbox.tap_down()
     while memory.main.main_battle_menu():
+        if memory.main.battle_wrap_up_active() or memory.main.game_over():
+            return
         xbox.tap_confirm()
     while position != memory.main.battle_cursor_2():
-        logger.debug(f"Battle cursor 2: {memory.main.battle_cursor_2()}")
-        if memory.main.battle_cursor_2() < position:
-            xbox.tap_down()
-        else:
-            xbox.tap_up()
-        backup += 1
-        if backup > 20:
-            position -= 1
+        while position != memory.main.battle_cursor_2():
+            if memory.main.battle_wrap_up_active() or memory.main.game_over():
+                return
+            logger.debug(f"Battle cursor 2: {memory.main.battle_cursor_2()}")
+            if memory.main.battle_cursor_2() < position:
+                xbox.tap_down()
+            else:
+                xbox.tap_up()
+            backup += 1
+            if backup > 20:
+                position -= 1
+        memory.main.wait_frames(2)
     while memory.main.other_battle_menu():
+        if memory.main.battle_wrap_up_active() or memory.main.game_over():
+            return
         xbox.tap_confirm()
 
     with logging_redirect_tqdm():
@@ -6037,11 +6068,40 @@ def flee_all(exclude: int = 99, wrap_up_battle=True):
                     escape_one(exclude=exclude)
                 else:
                     CurrentPlayer().defend()
-    if memory.main.game_over():
-        return False
+            if memory.main.game_over():
+                memory.main.wait_frames(12)
+                if memory.main.game_over():
+                    return False
+                    
     logger.info("Flee complete")
     if wrap_up_battle:
         wrap_up()
+    return True
+
+
+def flee_all_tutorial():
+    FFXC.set_neutral()
+    logger.debug("Attempting escape (all party members and end screen)")
+    if memory.main.battle_active():
+        while memory.main.battle_active():
+            if memory.main.user_control():
+                return True
+            if memory.main.turn_ready():
+                tidus_position = memory.main.get_battle_char_slot(0)
+                logger.debug(f"Tidus Position: {tidus_position}")
+                if CurrentPlayer().knows_flee():
+                    CurrentPlayer().flee()
+                elif tidus_position >= 3 and tidus_position != 255:
+                    buddy_swap(Tidus)
+                elif (
+                    not check_tidus_ok()
+                    or tidus_position == 255
+                    or memory.main.tidus_escaped_state()
+                ):
+                    escape_one()
+                else:
+                    CurrentPlayer().defend()
+    logger.info("Flee complete")
     return True
 
 
@@ -6134,19 +6194,20 @@ def escape_one(exclude: int = 99):
         return True
 
 
-def buddy_swap(character, quick_return:bool=False):
+def buddy_swap(character, quick_return:bool=False, escape_if_fail:bool=True):
     logger.debug(f"Swapping {character} (in battle)")
     position = character.battle_slot()
     if position == 255:
         logger.warning(f"Cannot swap to {character}, that person is not in the back line.")
-        escape_one()
-        return
+        if escape_if_fail:
+            escape_one()
+        return False
 
     if position < 3:
         logger.debug(
             f"Cannot swap with {character}, that character is in the front party."
         )
-        return
+        return False
     else:
         while not memory.main.other_battle_menu():
             xbox.l_bumper()
@@ -6177,32 +6238,32 @@ def buddy_swap(character, quick_return:bool=False):
         xbox.tap_confirm()
         if quick_return:
             logger.debug("Swap - Quick return")
-            return
+            return True
         else:
             logger.debug("Swap - clicking until turn.")
             xbox.click_to_battle()
             logger.debug("Swap - Normal return")
-            return
+            return True
 
 
-def buddy_swap_char(character:int):
+def buddy_swap_char(character:int, escape_if_fail:bool=True):
     # This is a temporary hotfix, to be removed once this function is deprecated.
     if isinstance(character, int):
         if character == 0:
-            return buddy_swap(Tidus)
+            return buddy_swap(Tidus, escape_if_fail=escape_if_fail)
         elif character == 1:
-            return buddy_swap(Yuna)
+            return buddy_swap(Yuna, escape_if_fail=escape_if_fail)
         elif character == 2:
-            return buddy_swap(Auron)
+            return buddy_swap(Auron, escape_if_fail=escape_if_fail)
         elif character == 3:
-            return buddy_swap(Kimahri)
+            return buddy_swap(Kimahri, escape_if_fail=escape_if_fail)
         elif character == 4:
-            return buddy_swap(Wakka)
+            return buddy_swap(Wakka, escape_if_fail=escape_if_fail)
         elif character == 5:
-            return buddy_swap(Lulu)
+            return buddy_swap(Lulu, escape_if_fail=escape_if_fail)
         elif character == 6:
-            return buddy_swap(Rikku)
-    return buddy_swap(character)
+            return buddy_swap(Rikku, escape_if_fail=escape_if_fail)
+    return buddy_swap(character, escape_if_fail=escape_if_fail)
 
 
 def wrap_up():
@@ -6218,8 +6279,15 @@ def wrap_up():
             elif memory.main.user_control():
                 logger.debug("wrap_up exit, user control regained. (A)")
                 return False
+            elif memory.main.game_over() and get_encounter_id() < 700:
+                memory.main.wait_frames(6)
+                if memory.main.game_over():
+                    logger.warning("Wrap-up - Game Over state identified.")
+                    return False
+            elif memory.main.diag_skip_possible():
+                xbox.tap_confirm()
 
-    logger.debug("Wrapping up battle.")
+    logger.debug(f"Wrapping up battle: {memory.main.battle_value()}")
     while not memory.main.battle_wrap_up_active():
         if memory.main.user_control():
             logger.debug("wrap_up exit, user control regained. (B)")
@@ -6232,9 +6300,20 @@ def wrap_up():
         elif memory.main.battle_active():
             logger.debug("wrap_up exit, battle is active.")
             return False
+        elif memory.main.game_over() and get_encounter_id() < 700:
+            memory.main.wait_frames(6)
+            if memory.main.game_over():
+                logger.warning("Wrap-up - Game Over state identified.")
+                return False
+        
     memory.main.wait_frames(1)
     while memory.main.battle_wrap_up_active():
         FFXC.set_confirm()
+        if memory.main.game_over() and get_encounter_id() < 700:
+            memory.main.wait_frames(6)
+            if memory.main.game_over():
+                logger.warning("Wrap-up - Game Over state identified.")
+                return False
     FFXC.release_confirm()
     logger.debug("Wrap up complete.")
     memory.main.wait_frames(1)
@@ -6275,7 +6354,7 @@ def post_battle_grid_report():
     for i in range(7):
         name = memory.main.name_from_number(i)
         char_levels = memory.sphere_grid.char_sphere_levels(i)
-        if i in [0,4,6]:
+        if i in [0,2,4,6]:
             out_text += f"{name}: {char_levels}\n"
     
     write_big_text(out_text)
@@ -6476,6 +6555,143 @@ def bfa_nem():
     logger.debug("Returning to main")
     return True
 
+def bfa_plat():
+    logger.debug("Start of BFA/Nemesis")
+    FFXC.set_movement(1, 0)
+    memory.main.wait_frames(30 * 0.4)
+    FFXC.set_movement(1, 1)
+    memory.main.await_event()
+    FFXC.set_neutral()
+    tidus_first_turn = False
+
+    xbox.click_to_battle()
+
+    while memory.main.battle_active():
+        if memory.main.turn_ready():
+            if Tidus.is_turn():
+                if tidus_first_turn:
+                    Tidus.swap_battle_weapon(ability=[0x8019])
+                    tidus_first_turn = True
+                else:
+                    CurrentPlayer().attack()
+            else:
+                CurrentPlayer().defend()
+    logger.debug("BFA down")
+    split_timer()
+
+    Bahamut_used=False
+    while memory.main.get_story_progress() < 3380:
+        if memory.main.battle_active():
+            if memory.main.turn_ready():
+                
+                if get_encounter_id() == 998:
+                    # Ifrit
+                    if Rikku.is_turn():
+                        if Rikku.overdrive_percent() == 100:
+                            Rikku.overdrive(battle="plat_end")
+                        else:
+                            Rikku.attack()
+                    elif not Rikku.active():
+                        buddy_swap(Rikku)
+                    else:
+                        CurrentPlayer().defend()
+                elif get_encounter_id() == 397:
+                    # Valefor
+                    if Kimahri.is_turn():
+                        if Kimahri.overdrive_percent() == 100:
+                            Kimahri.overdrive(od_name="nova")
+                        else:
+                            Kimahri.unique()
+                    elif not Kimahri.active():
+                        buddy_swap(Kimahri)
+                    else:
+                        CurrentPlayer().defend()
+                elif get_encounter_id() == 404:
+                    # Sisters
+                    if Wakka.is_turn():
+                        if Wakka.overdrive_percent() == 100:
+                            Wakka.overdrive(reels="attack")
+                        else:
+                            Wakka.attack()
+                    elif not Wakka.active():
+                        buddy_swap(Wakka)
+                    else:
+                        CurrentPlayer().defend()
+                elif get_encounter_id() == 400:
+                    # Bahamut
+                    if Auron.is_turn():
+                        if Auron.overdrive_percent() == 100:
+                            Auron.overdrive(style="Tornado")
+                        else:
+                            Auron.attack()
+                    elif not Auron.active():
+                        buddy_swap(Auron)
+                    else:
+                        CurrentPlayer().defend()
+                elif get_encounter_id() == 901:
+                    # Shiva
+                    if Yuna.is_turn():
+                        if Yuna.overdrive_percent() == 100 and not Bahamut_used:
+                            Yuna.overdrive(aeon_num=4)
+                            Bahamut_used=True
+                        else:
+                            Yuna.attack()
+                    elif Bahamut.is_turn():
+                        Bahamut.unique()
+                    elif not Yuna.active():
+                        buddy_swap(Yuna)
+                    else:
+                        CurrentPlayer().defend()
+                elif get_encounter_id() in [398,399,401,402,403]:
+                    if Tidus.is_turn():
+                        if Tidus.overdrive_percent() == 100:
+                            Tidus.overdrive(version=3)
+                        else:
+                            Tidus.attack()
+                    elif not Tidus.active():
+                        buddy_swap(Tidus)
+                    else:
+                        CurrentPlayer().defend()
+                elif get_encounter_id() == 999:
+                    # Ixion
+                    if Lulu.is_turn():
+                        if Lulu.overdrive_percent() == 100:
+                            Lulu.overdrive(spell_name="Ultima")
+                        else:
+                            Lulu.attack()
+                    elif not Lulu.active():
+                        buddy_swap(Lulu)
+                    else:
+                        CurrentPlayer().defend()
+                else:
+                    CurrentPlayer().defend()
+            elif memory.main.diag_skip_possible():
+                xbox.tap_b()
+        elif memory.main.cutscene_skip_possible():
+            memory.main.wait_frames(2)
+            if memory.main.cutscene_skip_possible():
+                xbox.skip_scene()
+        else:
+            xbox.tap_b()
+            
+    screen.await_turn()
+    while memory.main.get_enemy_current_hp()[0] != 0:
+        if memory.main.battle_active():
+            if memory.main.turn_ready():
+                CurrentPlayer().use_skill_by_name("Zombie Attack")
+        elif memory.main.cutscene_skip_possible():
+            memory.main.wait_frames(2)
+            if memory.main.cutscene_skip_possible():
+                xbox.skip_scene()
+        else:
+            xbox.tap_b()
+    while int(memory.main.get_camera()[1]) != 0:
+        pass
+    split_timer()
+    logger.debug("GG Platinum%")
+    logger.debug("Returning to main")
+    return True
+
 
 def yu_yevon_item():
     if memory.main.get_item_slot(6) < 200:
@@ -6673,7 +6889,7 @@ def get_digit(number, n):
     return number // 10**n % 10
 
 
-def calculate_spare_change_movement(gil_amount, force_max=False):
+def calculate_spare_change_movement(gil_amount, force_max:bool=False, slow_mode:bool=False):
     max_gil_check = False
     if gil_amount > memory.main.get_gil_value():
         gil_amount = memory.main.get_gil_value()
@@ -6690,34 +6906,57 @@ def calculate_spare_change_movement(gil_amount, force_max=False):
         xbox.tap_b()
         xbox.tap_b()
         return
-    gil_amount = min(gil_amount, 999999)
-    # gil_amount = min(gil_amount, 100000)
-    position = {}
-    gil_copy = gil_amount
-    for index in range(0, 7):
-        amount = get_digit(gil_amount, index)
-        if gil_copy * 10 > memory.main.get_gil_value():
-            if amount > 5:
-                gil_amount += 10 ** (index + 1)
-        position[index] = amount
-    logger.debug(f"Amt1: {gil_amount} | Amt2: {amount} | Copy: {gil_copy}")
-    logger.debug(position)
+    if not slow_mode:
+        gil_amount = min(gil_amount, 999999)
+        # gil_amount = min(gil_amount, 100000)
+        position = {}
+        gil_copy = gil_amount
+        for index in range(0, 7):
+            amount = get_digit(gil_amount, index)
+            if gil_copy * 10 > memory.main.get_gil_value():
+                if amount > 5:
+                    gil_amount += 10 ** (index + 1)
+            position[index] = amount
+        logger.debug(f"Amt1: {gil_amount} | Amt2: {amount} | Copy: {gil_copy}")
+        logger.debug(position)
 
-    for cur in range(6, -1, -1):
-        if not position[cur]:
-            continue
-        while memory.main.spare_change_cursor() != cur:
-            memory.main.side_to_side_direction(
-                memory.main.spare_change_cursor(), cur, 6
-            )
-        target = position[cur]
-        while get_digit(memory.main.spare_change_amount(), cur) != target:
-            if target > 5:
-                xbox.tap_down()
-            else:
+        for cur in range(6, -1, -1):
+            if not position[cur]:
+                continue
+            while memory.main.spare_change_cursor() != cur:
+                memory.main.side_to_side_direction(
+                    memory.main.spare_change_cursor(), cur, 6
+                )
+            target = position[cur]
+            while get_digit(memory.main.spare_change_amount(), cur) != target:
+                if target > 5:
+                    xbox.tap_down()
+                else:
+                    xbox.tap_up()
+            if memory.main.spare_change_amount() == gil_copy:
+                return
+    else:
+        position = {}
+        gil_copy = gil_amount
+        for index in range(0, 7):
+            amount = battle.main.get_digit(gil_amount, index)
+            position[index] = amount
+        logger.debug(f"Amt1: {gil_amount} | Amt2: {amount} | Copy: {gil_copy}")
+        logger.debug(position)
+
+        for cur in range(7):
+            if not position[cur]:
+                continue
+            while memory.main.spare_change_cursor() != cur:
+                while memory.main.spare_change_cursor() != cur:
+                    xbox.tap_left()
+                memory.main.wait_frames(2)
+            target = position[cur]
+            while battle.main.get_digit(memory.main.spare_change_amount(), cur) != target:
                 xbox.tap_up()
-        if memory.main.spare_change_amount() == gil_copy:
-            return
+            if memory.main.spare_change_amount() == gil_copy:
+                return
+
     return
 
 
@@ -7032,7 +7271,7 @@ def gorge_manip_battle_dec_2025(epaaj_kills:int=2):
                     else:
                         CurrentPlayer().defend()
                 elif 6 in align_array:
-                    if screen.faint_check():
+                    if faint_check():
                         revive()
                     else:
                         CurrentPlayer().defend()
@@ -7124,7 +7363,7 @@ def advance_rng_10(num_advances: int):
         escape_success_count = 0
         logger.debug("RNG10 logic")
         logger.debug(f"{num_advances}")
-        logger.debug(f"{screen.faint_check()}")
+        logger.debug(f"{faint_check()}")
         while memory.main.battle_active():
             if memory.main.turn_ready():
                 logger.debug(f"Registering advances: {num_advances}")
@@ -7357,7 +7596,7 @@ def ghost_advance_rng_10_silence(use_silence:bool = False,aeon_kill:bool = True)
         if memory.main.turn_ready():
             logger.manip(f"Steals needed: {memory.main.next_chance_rng_10()}")
             if not silence_used:
-                if screen.faint_check():
+                if faint_check():
                     revive()
                 elif not Kimahri.active():
                     buddy_swap(Kimahri)
@@ -7378,7 +7617,7 @@ def ghost_advance_rng_10_silence(use_silence:bool = False,aeon_kill:bool = True)
                 else:
                     CurrentPlayer().defend()
             else:
-                if screen.faint_check():
+                if faint_check():
                     revive()
                 elif Kimahri.is_turn():
                     steal()
@@ -7638,18 +7877,22 @@ def lulu_overdrive_demo(version="short"):
     wrap_up()
 
 
-def bribe_battle(spare_change_value: int = 12000):
+def bribe_battle(spare_change_value: int = 12000, slow_mode:bool=False):
     logger.debug(f"value (2): {spare_change_value}")
     first_attempt = True
     while memory.main.battle_active():
         if memory.main.turn_ready():
             if Lulu.is_turn():
-                bribe(spare_change_value=spare_change_value)
+                bribe(spare_change_value=spare_change_value, slow_mode=slow_mode)
                 spare_change_value = max(spare_change_value/50, 2000)
             elif not Lulu.active():
                 buddy_swap(Lulu)
+            elif faint_check() >= 1:
+                revive()
             else:
                 CurrentPlayer().defend()
+        elif memory.main.diag_skip_possible():
+            xbox.menu_b()
     logger.debug("Battle is complete.")
     wrap_up()
     logger.debug("Now back in control.")
@@ -7662,61 +7905,85 @@ def distiller_and_killer(distiller_num:int=16, skip_throw:bool = False):
     item_thrown = skip_throw
     while not memory.main.battle_wrap_up_active():
         if memory.main.turn_ready():
-            if not item_thrown:
-                while memory.main.main_battle_menu():
-                    if memory.main.battle_menu_cursor() != 1:
-                        xbox.tap_down()
-                    else:
+            if Tidus.is_turn():
+                if Tidus.has_overdrive():
+                    Tidus.overdrive()
+                else:
+                    Tidus.attack()
+            elif not item_thrown:
+                if CurrentPlayer().knows_extract(sphere_num=distiller_num):
+                    last_hp = memory.main.get_enemy_current_hp()[0]
+                    logger.manip(f"{last_hp} registered")
+                    if distiller_num == 16:
+                        CurrentPlayer().use_skill_by_name(command_name="Extract Power")
+                    elif distiller_num == 17:
+                        CurrentPlayer().use_skill_by_name(command_name="Extract Mana")
+                    elif distiller_num == 18:
+                        CurrentPlayer().use_skill_by_name(command_name="Extract Speed")
+                    elif distiller_num == 19:
+                        CurrentPlayer().use_skill_by_name(command_name="Extract Ability")
+                    logger.manip(f"{last_hp} ?= {memory.main.get_enemy_current_hp()[0]}")
+                    if last_hp != memory.main.get_enemy_current_hp()[0]:
+                        item_thrown = True
+                else:
+                    while memory.main.main_battle_menu():
+                        if memory.main.battle_menu_cursor() != 1:
+                            xbox.tap_down()
+                        else:
+                            xbox.tap_b()
+                    while memory.main.main_battle_menu():
                         xbox.tap_b()
-                while memory.main.main_battle_menu():
-                    xbox.tap_b()
-                logger.debug(f"Position: {slot}")
-                _navigate_to_position(slot)
-                while memory.main.other_battle_menu():
-                    xbox.tap_b()
-                tap_targeting()
-                item_thrown = True
-            elif Tidus.is_turn() and Tidus.has_overdrive():
-                Tidus.overdrive()
-            elif Wakka.is_turn() and Wakka.has_overdrive():
-                Wakka.overdrive(reels="attack")
+                    logger.debug(f"Position: {slot}")
+                    _navigate_to_position(slot)
+                    while memory.main.other_battle_menu():
+                        xbox.tap_b()
+                    tap_targeting()
+                    item_thrown = True
             else:
-                CurrentPlayer().attack()
+                CurrentPlayer().defend()
     wrap_up()
 
 def dark_aeon(backup_aeon:int=0):
     logger.debug("Starting Dark Yojimbo fight")
     aim_count = 0
     aeon_num = backup_aeon
+    shattered = False
+    # while not (
+    #     memory.main.battle_wrap_up_active() or
+    #     memory.main.game_over()
+    # ):
     while memory.main.battle_active():
         if memory.main.turn_ready():
             if Wakka.is_turn():
-                if Wakka.has_overdrive():
+                if shattered:
+                    Wakka.defend()
+                elif Wakka.has_overdrive():
                     Wakka.overdrive(reels="attack")
-                # elif not Wakka.has_auto_life():
-                #     Wakka.cast_white_magic_spell_by_name(
-                #         spell_name="Auto-Life",
-                #         target_id=4
-                #     )
                 elif Lulu.is_dead():
-                    revive_target(target=5)
+                    if not revive_target(target=5):
+                        shattered = True
+                        Wakka.defend()
                 elif Yuna.is_dead():
-                    revive_target(target=1)
-                # elif aim_count < 5:
-                #     Wakka.aim()
-                #     aim_count += 1
+                    if not revive_target(target=1):
+                        Wakka.defend()
                 else:
                     Wakka.defend()
             elif Lulu.is_turn():
-                if not Lulu.has_auto_life():
+                if shattered:
+                    Lulu.defend()
+                elif not Lulu.has_auto_life() and not shattered:
                     Lulu.cast_white_magic_spell_by_name(
                         spell_name="Auto-Life",
                         target_id=5
                     )
                 elif Wakka.is_dead():
-                    revive_target(target=4)
+                    if not revive_target(target=4):
+                        shattered = True
+                        Lulu.defend()
                 elif Yuna.is_dead():
-                    revive_target(target=1)
+                    if not revive_target(target=1):
+                        shattered = True
+                        Lulu.defend()
                 elif Lulu.has_overdrive() and not Wakka.has_overdrive():
                     Tidus.entrust(target_character=4)
                 elif not Wakka.has_auto_life():
@@ -7729,14 +7996,14 @@ def dark_aeon(backup_aeon:int=0):
                         spell_name="Auto-Life",
                         target_id=1
                     )
-                # elif Tidus.has_overdrive():
-                #     Tidus.overdrive()
                 else:
                     Lulu.defend()
             elif Yuna.is_turn():
                 enemy_od = memory.main.get_overdrive_battle(20)
                 logger.manip(f"Enemy OD: {enemy_od}")
-                if enemy_od == 100 and aeon_num != 99:
+                if shattered:
+                    Yuna.defend()
+                elif enemy_od == 100 and aeon_num != 99:
                     aeon_summon(aeon_num)
                     aeon_num += 1
                 elif not Yuna.has_auto_life():
@@ -7745,9 +8012,11 @@ def dark_aeon(backup_aeon:int=0):
                         target_id=1
                     )
                 elif Lulu.is_dead():
-                    revive_target(target=5)
+                    if not revive_target(target=5):
+                        Yuna.defend()
                 elif Wakka.is_dead():
-                    revive_target(target=4)
+                    if not revive_target(target=4):
+                        Yuna.defend()
                 elif Yuna.has_overdrive() and not Wakka.has_overdrive():
                     Yuna.entrust(4)
                 # elif Yuna.has_overdrive() and not Tidus.has_overdrive():
@@ -7762,21 +8031,19 @@ def dark_aeon(backup_aeon:int=0):
                         spell_name="Auto-Life",
                         target_id=4
                     )
-                # else:
-                #     Yuna.cast_white_magic_spell_by_name(
-                #         spell_name="Haste",
-                #         target_id=4
-                #     )
                 else:
                     Yuna.defend()
             elif screen.turn_aeon():
                 CurrentPlayer().attack()
-            elif not Wakka.active():
-                buddy_swap(Wakka)
-            elif not Yuna.active():
-                buddy_swap(Yuna)
-            elif not Lulu.active():
-                buddy_swap(Lulu)
+            elif not shattered:
+                if not Wakka.active():
+                    buddy_swap(Wakka)
+                elif not Yuna.active():
+                    buddy_swap(Yuna)
+                elif not Lulu.active():
+                    buddy_swap(Lulu)
+                else:
+                    CurrentPlayer().attack()
             else:
                 CurrentPlayer().attack()
         if memory.main.game_over():
@@ -7787,3 +8054,20 @@ def dark_aeon(backup_aeon:int=0):
         wrap_up()
         return aeon_num
     return backup_aeon
+
+
+def faint_check():
+    faints = 0
+    char_hp = memory.main.get_battle_hp()
+    front_party = memory.main.get_active_battle_formation()
+    logger.debug(f"faint_check() {front_party}")
+    logger.debug(f"faint_check() {char_hp}")
+    if memory.main.get_battle_char_turn() <= 7:
+        if front_party[0] != 255 and char_hp[0] == 0:
+            faints += 1
+        if front_party[1] != 255 and char_hp[1] == 0:
+            faints += 1
+        if front_party[2] != 255 and char_hp[2] == 0:
+            faints += 1
+    logger.debug(f"faint_check() Fainted Characters: {faints}")
+    return faints

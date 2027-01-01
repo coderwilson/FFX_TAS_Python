@@ -389,15 +389,10 @@ class SphereGrid:
         try:
             with open(json_filepath, 'r', encoding='utf-8') as f:
                 raw_nodes_data = json.load(f)
-                # print(raw_nodes_data)
-                # print("---")
-                # print("---")
 
             for node_data in raw_nodes_data:
-                # print(node_data)
-                # print("---")
                 node = SphereGridNode(node_data)
-                # print("-+-")
+                
                 self._nodes[node.id] = node
         except json.JSONDecodeError as e:
             logger.debug(f"Error decoding JSON from {json_filepath}: {e}")
@@ -405,6 +400,14 @@ class SphereGrid:
         except Exception as e:
             logger.debug(f"An unexpected error occurred while loading grid data: {e}")
             self._nodes = {}
+
+    def refresh_live_states(self):
+        """
+        Forces all nodes to re-read their current content types 
+        and updates from live game memory.
+        """
+        for _, node in self._nodes.items():
+            node.update_node_type()
 
     def get_node(self, node_id: int) -> SphereGridNode | None:
         """
@@ -993,6 +996,15 @@ class SphereGrid:
             current_node = self.get_node(node_id)
             current_node.unlocked_by_characters
             current_node.update_node_type()
+
+    def count_remaining_fillers(self):
+        remaining = 0
+        for i in range(len(self.get_all_nodes())):
+            current_node = self.get_node(i)
+            change_array = [0x0,0x1,0x27,0x28,0x29,0x16,0x17,0x18,0x19]
+            if current_node.current_content_id in change_array:
+                remaining += 1
+        return remaining
     
     def check_all_node_types(self):
         for node_id in self._nodes:

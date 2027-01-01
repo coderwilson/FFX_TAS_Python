@@ -4,6 +4,7 @@ from typing import List, Optional
 from rng_track import area_formations, current_battle_formation, luck_check
 
 import memory.main
+import memory.equipment
 import battle.main
 from memory.unlocks import get_unlocked_abilities_by_type
 import xbox
@@ -224,7 +225,6 @@ class Player:
         record_results: bool = False,
         short_taps: bool = False
     ):
-        
         skip_direction = False
         if target_id is None:
             logger.debug("Attack enemy, first targetted.")
@@ -247,62 +247,71 @@ class Player:
                 if memory.main.game_over() or not memory.main.battle_complete():
                     logger.warning("Battle has ended. Returning.")
                     return
-        attack_indices = [0, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216]
-        self.update_battle_menu()
-        attack_menu_id = [x for x in attack_indices if x in self.battle_menu][
-            0
-        ]
-        self.navigate_to_battle_menu(attack_menu_id)
-        while memory.main.main_battle_menu():
-            if not memory.main.battle_active():
-                logger.warning("Battle is complete! Possibly something is wrong.")
-                return
-            logger.debug("Battle menu is up.")
-            xbox.menu_b()
-        if target_id is not None and not skip_direction:
-            logger.debug(f"Targetting ID {target_id}")
-            self._target_specific_id(target_id, direction_hint)
+        try:
+            attack_indices = [0, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216]
+            self.update_battle_menu()
+            attack_menu_id = [x for x in attack_indices if x in self.battle_menu][
+                0
+            ]
+            self.navigate_to_battle_menu(attack_menu_id)
+            while memory.main.main_battle_menu():
+                if not memory.main.battle_active():
+                    logger.warning("Battle is complete! Possibly something is wrong.")
+                    return
+                logger.debug("Battle menu is up.")
+                xbox.menu_b()
+            if target_id is not None and not skip_direction:
+                logger.debug(f"Targetting ID {target_id}")
+                self._target_specific_id(target_id, direction_hint)
 
-        enc_id = memory.main.get_encounter_id()
-        enemies = current_battle_formation()
-        logger.debug(f"Battle: {enc_id} | Enemies: {enemies}")
-        luck_value = 15
-        if len(enemies) != 0:
-            try:
-                if target_id is None:
-                    # In multi-enemy battles, the first enemy is almost always the boss.
-                    luck_value = luck_check(enemies[0])
-                else:
-                    luck_value = luck_check(enemies[target_id-20])
-                logger.manip(f"Enemy Luck stat confirmed: {luck_value}")
-            except:
-                logger.manip(f"Enemy Luck stat assumed: {luck_value}")
-        
-        # This logic is only for cheese runs! See var 'god_mode'.
-        if game_vars.god_mode():
-            logger.warning("Attempting to force a crit, per settings")
-            # Determine enemy name and luck stat
-            logger.warning(f"Player luck: {self.luck()} || Enemy luck: {luck_value}")
-                
-            # Force forward to the next crit.
-            memory.main.future_attack_will_crit(
-                character=self.id,
-                char_luck=self.luck(),
-                enemy_luck=luck_value
-            )
-        self.next_crits(enemy_luck=luck_value)
-        
-        if record_results or short_taps:
-            logger.debug("First six hits logic")
+            enc_id = memory.main.get_encounter_id()
+            enemies = current_battle_formation()
+            logger.debug(f"Battle: {enc_id} | Enemies: {enemies}")
+            luck_value = 15
+            if len(enemies) != 0:
+                try:
+                    if target_id is None:
+                        # In multi-enemy battles, the first enemy is almost always the boss.
+                        luck_value = luck_check(enemies[0])
+                    else:
+                        luck_value = luck_check(enemies[target_id-20])
+                    logger.manip(f"Enemy Luck stat confirmed: {luck_value}")
+                except:
+                    logger.manip(f"Enemy Luck stat assumed: {luck_value}")
+            
+            # This logic is only for cheese runs! See var 'god_mode'.
+            if game_vars.god_mode():
+                logger.warning("Attempting to force a crit, per settings")
+                # Determine enemy name and luck stat
+                logger.warning(f"Player luck: {self.luck()} || Enemy luck: {luck_value}")
+                    
+                # Force forward to the next crit.
+                memory.main.future_attack_will_crit(
+                    character=self.id,
+                    char_luck=self.luck(),
+                    enemy_luck=luck_value
+                )
+            self.next_crits(enemy_luck=luck_value)
+            
+            if record_results or short_taps:
+                logger.debug("First six hits logic")
+                xbox.tap_b()
+                xbox.tap_b()
+                xbox.tap_b()
+                xbox.tap_b()
+                xbox.tap_b()
+                xbox.tap_b()
+            else:
+                logger.debug("Tap targetting logic.")
+                self._tap_targeting()
+        except:
             xbox.tap_b()
             xbox.tap_b()
             xbox.tap_b()
             xbox.tap_b()
             xbox.tap_b()
             xbox.tap_b()
-        else:
-            logger.debug("Tap targetting logic.")
-            self._tap_targeting()
+
     
     def quick_hit(self, target:int=20):
         logger.debug("Quick Hit function")
@@ -573,10 +582,10 @@ class Player:
             return
         while memory.main.main_battle_menu():
             xbox.menu_b()
-        unlocked_white = get_unlocked_abilities_by_type(self.raw_id())["Black Magic"]
+        unlocked_spells = get_unlocked_abilities_by_type(self.raw_id())["Black Magic"]
         spell_pos = 99  # Default to first position.
         # logger.manip(f"Default position: {spell_pos}")
-        for key in unlocked_white:
+        for key in unlocked_spells:
             # logger.manip(key)
             if key['name'] == spell_name:
                 spell_pos = key['position']
@@ -702,6 +711,21 @@ class Player:
             if key['name'] == "Flee":
                 return True
         return False
+    
+    def knows_skill(self, skill_name) -> bool:
+        unlocked_skills = get_unlocked_abilities_by_type(self.raw_id())["Skill"]
+        for key in unlocked_skills:
+            if key['name'] == skill_name:
+                return True
+        return False
+
+    def knows_w_magic(self, ability_name) -> bool:
+        unlocked_skills = get_unlocked_abilities_by_type(self.raw_id())["White Magic"]
+        for key in unlocked_skills:
+            if key['name'] == ability_name:
+                return True
+        return False
+
 
     def flee(self):
         if not self.knows_flee():
@@ -712,6 +736,47 @@ class Player:
         self.use_special_by_name(command_name="Flee")
         return True
 
+    def knows_extract(self, sphere_str:str=None, sphere_num:int=None):
+        sphere_type = "none"
+        if sphere_num is None and sphere_str is None:
+            logger.warning("player.knows_extract: You must pass in a variable.")
+            return False
+        elif sphere_num is None:
+            sphere_type = sphere_str.lower()
+        else:
+            if sphere_num == 16:
+                sphere_type = "power"
+            elif sphere_num == 17:
+                sphere_type = "mana"
+            elif sphere_num == 18:
+                sphere_type = "speed"
+            elif sphere_num == 19:
+                sphere_type = "ability"
+            else:
+                logger.warning(f"player.knows_extract: {sphere_num} is an invalid sphere number.")
+                return False
+
+        unlocks = get_unlocked_abilities_by_type(self.raw_id())["Skill"]
+        if sphere_type == "power":
+            for key in unlocks:
+                if key['name'] == "Extract Power":
+                    return True
+        elif sphere_type == "ability":
+            for key in unlocks:
+                if key['name'] == "Extract Ability":
+                    return True
+        elif sphere_type == "mana":
+            for key in unlocks:
+                if key['name'] == "Extract Mana":
+                    return True
+        elif sphere_type == "speed":
+            for key in unlocks:
+                if key['name'] == "Extract Speed":
+                    return True
+        else:
+            logger.warning(f"player.knows_extract: {sphere_type} is an invalid sphere type.")
+            return False
+        return False
 
     def use_special_by_name(
         self,
@@ -785,6 +850,73 @@ class Player:
                 # raise ValueError(f"Unsure direction: {direction}")
         self._tap_targeting()
 
+    def use_skill_by_name(
+        self,
+        command_name: str,
+        target_id: int = 99,
+        direction: str = "right"
+    ):
+        unlocked_skills = get_unlocked_abilities_by_type(self.raw_id())["Skill"]
+        spell_pos = 99  # Default to first position.
+        for key in unlocked_skills:
+            # logger.manip(key)
+            if key['name'] == command_name:
+                spell_pos = key['position']
+                # logger.manip(f"Found in pos {spell_pos} | {key['name']}")
+        
+        if spell_pos == 99:
+            return False
+        
+        if target_id is None:
+            logger.debug(f"Using Skill command {command_name}")
+        else:
+            logger.debug(
+                f"Using Skill command {command_name} on a specific target with id {target_id}, "
+                + f"direction is {direction}"
+            )
+        try:
+            self.navigate_to_battle_menu(19)
+        except Exception:
+            return
+        while memory.main.main_battle_menu():
+            xbox.menu_b()
+        if spell_pos != 99:
+            self._navigate_to_position(spell_pos)
+        while memory.main.other_battle_menu():
+            xbox.menu_b()
+        
+        if target_id != 99:
+            self._target_specific_id(target_id, direction)
+        elif direction:
+            direction = direction.lower()
+            if direction == "right" or direction == "r":
+                xbox.tap_right()
+            elif direction == "left" or direction == "l":
+                xbox.tap_left()
+            elif direction == "up" or direction == "u":
+                xbox.tap_up()
+            elif direction == "down" or direction == "d":
+                xbox.tap_down()
+            elif direction == "l2":
+                xbox.tap_left()
+                xbox.tap_left()
+            elif direction == "rd":
+                xbox.tap_right()
+                xbox.tap_down()
+            elif direction == "right2" or direction == "r2":
+                xbox.tap_right()
+                xbox.tap_right()
+                xbox.tap_down()
+            elif direction == "d2":
+                xbox.tap_down()
+                xbox.tap_down()
+            else:
+                logger.error(f"UNSURE DIRECTION: {direction}")
+                logger.error("Continuing with no direction selected.")
+                # raise ValueError(f"Unsure direction: {direction}")
+        self._tap_targeting()
+        return True
+
     def skill(self):
         raise NotImplementedError()
     
@@ -810,7 +942,14 @@ class Player:
             xbox.tap_y()
             result = self.is_defending()
             # logger.debug(f"Is defending: {result}")
+            if memory.main.game_over():
+                logger.warning("Player defend function identifies game-over state.")
+                return False
         memory.main.wait_frames(1)  # Buffer for safety
+        if memory.main.game_over():
+            logger.warning("Player defend function identifies game-over state.")
+            return False
+        logger.debug("Defend command complete - successful")
         return True
 
     def navigate_to_battle_menu(self, target: int):
@@ -1097,8 +1236,8 @@ class Player:
     def slvl(self) -> int:
         return self._read_char_offset_address(PlayerMagicNumbers.SLVL)
 
-    def armors(self) -> List[memory.main.Equipment]:
-        equipments = memory.main.all_equipment()
+    def armors(self) -> List[memory.equipment.Equipment]:
+        equipments = memory.equipment.all_equipment()
         return [
             x
             for x in equipments
@@ -1108,11 +1247,11 @@ class Player:
             )
         ]
 
-    def equipped_armor(self) -> memory.main.Equipment:
+    def equipped_armor(self) -> memory.equipment.Equipment:
         return [x for x in self.armors() if x.is_equipped()][0]
 
-    def weapons(self) -> List[memory.main.Equipment]:
-        equipments = memory.main.all_equipment()
+    def weapons(self) -> List[memory.equipment.Equipment]:
+        equipments = memory.equipment.all_equipment()
         return [
             x
             for x in equipments
@@ -1122,7 +1261,7 @@ class Player:
             )
         ]
 
-    def equipped_weapon(self) -> memory.main.Equipment:
+    def equipped_weapon(self) -> memory.equipment.Equipment:
         return [x for x in self.weapons() if x.is_equipped()][0]
 
     def _swap_battle(self, weapon: bool, ability: Optional[List[int]] = None):
@@ -1152,6 +1291,7 @@ class Player:
     def swap_battle_weapon(
         self, ability: Optional[List[int]] = None, named_equip: Optional[str] = None
     ):
+        memory.equipment.refresh_equipment()
         if named_equip is not None:
             if named_equip == "baroque":
                 ability = [0x8063, 255, 255, 255]
@@ -1160,6 +1300,7 @@ class Player:
         self._swap_battle(True, ability)
 
     def swap_battle_armor(self, ability: Optional[List[int]] = None):
+        memory.equipment.refresh_equipment()
         self._swap_battle(False, ability)
 
     def main_menu_index(self) -> int:

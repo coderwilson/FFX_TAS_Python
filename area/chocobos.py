@@ -2,7 +2,14 @@ import logging
 
 import battle.main
 import memory.main
-from memory.main import check_near_actors, actor_index, get_actor_angle, set_game_speed
+from memory.main import (
+    check_near_actors,
+    actor_index,
+    get_actor_angle,
+    set_game_speed,
+    preferred_game_speed
+)
+import memory.equipment
 import pathing
 from pathing import approach_coords
 import xbox
@@ -82,6 +89,11 @@ def all_races(skip_prep=False, try_fourth_race = False):
         xbox.menu_down()
         xbox.tap_b()
 
+    
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+
     wobbly_complete = False
     while not wobbly_complete:
         wobbly_complete = choco_tame_1()
@@ -112,6 +124,9 @@ def all_races(skip_prep=False, try_fourth_race = False):
             catcher_complete = choco_tame_4()
 
         logger.debug("Catcher Chocobo complete")
+    
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
 
 def choco_tame_1(race_to_race:bool = True):
     memory.main.click_to_diag_progress(43)
@@ -819,7 +834,7 @@ def to_remiem(start_races:bool = True, get_primer=False):
     logger.info("Let me ride one!")
     memory.main.click_to_control()
     logger.info("Heading to Remiem")
-    #set_game_speed(2)
+    preferred_game_speed()
 
     pos = memory.main.get_actor_coords(0)
     if pos[0] > 1200 and pos[1] > -200:
@@ -863,11 +878,13 @@ def to_remiem(start_races:bool = True, get_primer=False):
                 checkpoint += 1
                 logger.debug(f"Checkpoint {checkpoint}")
     
-    memory.main.set_game_speed(0)
     FFXC.set_neutral()
     
 
 def remiem_races():
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
     logger.debug("Ready to start races")
     choco_race_1()
     logger.info("Cloudy Mirror obtained.")
@@ -875,14 +892,15 @@ def remiem_races():
     logger.info("Obtained Wings to Discovery")
     choco_race_3()
     logger.info("Obtained Three Stars!")
-
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
 
 def choco_race_1():
     FFXC.set_neutral()
     check_near_actors(wait_results=False)
     while not pathing.set_movement([766,85]):
         pass
-    pathing.approach_actor_by_id(20531, use_raw_coords=True)
+    pathing.approach_coords([785,50], click_through=False, range=30)
     FFXC.set_neutral()
     memory.main.click_to_control()
     checkpoint = 0
@@ -907,9 +925,8 @@ def choco_race_2():
     FFXC.set_neutral()
     check_near_actors(wait_results=False)
     memory.main.click_to_control()
-    #while not pathing.set_movement([766,85]):
-    #    pass
-    pathing.approach_actor_by_id(20531, use_raw_coords=True)
+    # pathing.approach_actor_by_id(20531, use_raw_coords=True)
+    pathing.approach_coords([785,50], click_through=False, range=30)
     FFXC.set_neutral()
     checkpoint = 0
     while checkpoint != 38:
@@ -942,9 +959,8 @@ def choco_race_3():
     FFXC.set_neutral()
     check_near_actors(wait_results=False)
     memory.main.click_to_control()
-    #while not pathing.set_movement([766,85]):
-    #    pass
-    pathing.approach_actor_by_id(20531, use_raw_coords=True)
+    # pathing.approach_actor_by_id(20531, use_raw_coords=True)
+    pathing.approach_coords([785,50], click_through=False, range=30)
     FFXC.set_neutral()
     checkpoint = 0
     while checkpoint != 43:
@@ -1060,12 +1076,16 @@ def butterflies():
     navigate_to_airship_destination("Macalania")
     write_big_text("Butterfly Minigame")
     memory.main.click_to_control()
-    memory.main.check_nea_armor()
+    
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
         memory.main.set_encounter_rate(0)
-    #set_game_speed(1)
     
     # Inside Rin travel agency
     while not pathing.set_movement([-3,-54]):
@@ -1310,7 +1330,8 @@ def butterflies():
             pass
         while not pathing.set_movement([260,52]):
             pass
-    #set_game_speed(0)
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
     
 # How about getting the celestial mirror?
 def upgrade_mirror(to_airship:bool=False, skip_approach=False):
@@ -1322,9 +1343,10 @@ def upgrade_mirror(to_airship:bool=False, skip_approach=False):
             pass
         while not pathing.set_movement([255,62]):
             pass
-        while memory.main.user_control():  # Talk to lady
-            pathing.set_movement([245,62])
-            xbox.tap_b()
+        pathing.approach_actor_by_id(8246)
+        # while memory.main.user_control():  # Talk to lady
+        #     pathing.set_movement([245,62])
+        #     xbox.tap_b()
     memory.main.click_to_control()
     while not pathing.set_movement([250,70]):
         pass
@@ -1348,9 +1370,9 @@ def upgrade_mirror(to_airship:bool=False, skip_approach=False):
     # Talk to husband
     while not pathing.set_movement([14,-15]):
         pass
-    for i in range(memory.main.get_actor_array_size()):
-        if memory.main.get_actor_id(i) != 52685:
-            logger.debug(f"Actor {i}: {memory.main.get_actor_id(i)}")
+    # for i in range(memory.main.get_actor_array_size()):
+    #     if memory.main.get_actor_id(i) != 52685:
+    #         logger.debug(f"Actor {i}: {memory.main.get_actor_id(i)}")
     pathing.approach_actor_by_id(8238)
     FFXC.set_neutral()
     memory.main.click_to_control()
@@ -1378,13 +1400,16 @@ def upgrade_mirror(to_airship:bool=False, skip_approach=False):
         pass
     while not pathing.set_movement([255,65]):
         pass
-    while memory.main.user_control():  # Talk to lady (1)
-        pathing.set_movement([245,62])
-        xbox.tap_b()
+    pathing.approach_actor_by_id(8246)  # Talk to lady (1)
+    # while memory.main.user_control():  # Talk to lady (1)
+    #     pathing.set_movement([245,62])
+    #     xbox.tap_b()
     memory.main.click_to_control()
-    while memory.main.user_control():  # Talk to lady (2)
-        pathing.set_movement([245,62])
-        xbox.tap_b()
+    
+    pathing.approach_actor_by_id(8246)  # Talk to lady (2)
+    # while memory.main.user_control():  # Talk to lady (2)
+    #     pathing.set_movement([245,62])
+    #     xbox.tap_b()
     memory.main.click_to_control()
     
     # Up the glowing path.
@@ -1410,9 +1435,9 @@ def upgrade_mirror(to_airship:bool=False, skip_approach=False):
     for i in range(len(path)):
         while not pathing.set_movement(path[i]):
             pass
-    for i in range(memory.main.get_actor_array_size()):
-        if memory.main.get_actor_id(i) != 52685:
-            logger.debug(f"Actor {i}: {memory.main.get_actor_id(i)} | {pathing.distance(i)}")
+    # for i in range(memory.main.get_actor_array_size()):
+    #     if memory.main.get_actor_id(i) != 52685:
+    #         logger.debug(f"Actor {i}: {memory.main.get_actor_id(i)} | {pathing.distance(i)}")
     pathing.approach_actor_by_id(8234)
     FFXC.set_neutral()
     
@@ -1461,11 +1486,15 @@ def spirit_lance(skip_dodges:bool=False):
     # Assumes we start from Macalania Woods first screen.
     if not skip_dodges:
         write_big_text("Dodges Remaining: 200")
+
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
     
     dodge_count = memory.main.l_strike_count()
     start_count = dodge_count
     
-    #set_game_speed(2)
+    preferred_game_speed()
     # Towards thunder plains
     path = [
         [431,-4],
@@ -1493,10 +1522,8 @@ def spirit_lance(skip_dodges:bool=False):
     FFXC.set_neutral()
     logger.debug("Waiting for cactuar stone to change status.")
     
-    # memory.main.set_game_speed(2)
     while not memory.main.cactuar_stone_4():
         logger.debug(f"Cactuar status: {memory.main.cactuar_stone_4()}")
-    # memory.main.set_game_speed(0)
     
     for i in range(2):
         while not pathing.set_movement([-165,577]):
@@ -1555,7 +1582,7 @@ def spirit_lance(skip_dodges:bool=False):
             if memory.main.dodge_lightning(dodge_count):
                 dodge_count = memory.main.l_strike_count()
             
-    write_big_text("Kimahri's second item")
+    write_big_text("Spirit Lance")
     while memory.main.user_control():
         pathing.set_movement([1,-1500])
         if memory.main.dodge_lightning(dodge_count):
@@ -1574,34 +1601,91 @@ def spirit_lance(skip_dodges:bool=False):
         [55,76],
         [53,36],
         [88,-54],
-        [109,-125]
+        [109,-125],
+        [106, -155]
     ]
+    # Travel towards Spirit Lance
     for i in range(len(path)):
         while not pathing.set_movement(path[i]):
             if memory.main.dodge_lightning(dodge_count):
                 dodge_count = memory.main.l_strike_count()
-            
-    for i in range(2):  # Trigger Kimahri's weapon event.
-        while not pathing.set_movement([124,-154]):
+
+
+    # Spirit Lance event (just the cutscene)
+    while memory.main.get_camera()[0] < 0.8:
+        if memory.main.user_control():
             if memory.main.dodge_lightning(dodge_count):
                 dodge_count = memory.main.l_strike_count()
-        xbox.tap_x()
-        memory.main.click_to_control()
+                FFXC.set_neutral()
+            else:
+                pathing.set_movement([148,-177])
+                xbox.tap_x()
+        else:
+            FFXC.set_neutral()
+            if memory.main.battle_active():
+                battle.main.flee_all()
+    FFXC.set_neutral()
+
+    # for i in range(3):  # Trigger Kimahri's weapon event.
+    #     while not pathing.set_movement([124,-154]):
+                
+    #     while memory.main.user_control():
+    #         pathing.set_movement([148,-177])
+    #         xbox.tap_x()
+    #     FFXC.set_neutral()
+    #     memory.main.click_to_control()
     
+    # _, actors = memory.main.check_near_actors()
+    # while not 20482 in actors:  # Trigger Kimahri's weapon event.
+    #     if memory.main.user_control():
+    #         pathing.set_movement([148,-177])
+    #         if memory.main.dodge_lightning(dodge_count):
+    #             dodge_count = memory.main.l_strike_count()
+    #         else:
+    #             xbox.tap_x()
+    #     else:
+    #         FFXC.set_neutral()
+    #     _, actors = memory.main.check_near_actors()
+    # memory.main.click_to_control()
+    
+    # Chest has been spawned, now we open.
+    logger.debug("Now to find and approach the chest/actor.")
     while not pathing.set_movement([101,-177]):
         if memory.main.dodge_lightning(dodge_count):
             dodge_count = memory.main.l_strike_count()
-    
-    logger.debug("Now to find and approach the chest/actor.")
     target_index = 0
     for i in range(memory.main.get_actor_array_size()):
         if memory.main.get_actor_id(i) == 20482 and pathing.distance(i) < 50:
             target_index = i
-    logger.debug(f"Approaching chest: {target_index}")
-    pathing.approach_actor_by_index(target_index)
+    target_coords = memory.main.get_actor_coords(target_index)
+    logger.debug(f"Approaching chest: {target_index} - {target_coords}")
+
+    while memory.main.diag_progress_flag() != 66:
+        if memory.main.user_control():
+            if memory.main.dodge_lightning(dodge_count):
+                dodge_count = memory.main.l_strike_count()
+                FFXC.set_neutral()
+            else:
+                pathing.set_movement(target_coords)
+                xbox.tap_confirm()
+        else:
+            FFXC.set_neutral()
     FFXC.set_neutral()
-    logger.debug("Approach complete.")
-    memory.main.click_to_control()
+    while not memory.main.user_control():
+        xbox.tap_confirm()
+
+
+
+    #     # pathing.approach_actor_by_index(target_index)
+    #     memory.main.wait_frames(30)
+    #     if memory.main.battle_active():
+    #         battle.main.flee_all()
+    #     else:
+    #         complete = True
+    # FFXC.set_neutral()
+    # logger.debug("Approach complete.")
+    # memory.main.click_to_control()
+
     logger.debug("Control re-gained.")
     write_big_text("Lulu's sigil")
     
@@ -1673,17 +1757,20 @@ def spirit_lance(skip_dodges:bool=False):
         pass
     return_to_airship()
     write_big_text("")
+    
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
 
 def rusty_sword(godhand:int = 0, baaj:int = 0):
     write_big_text("Rusty Sword")
     # air_ship_destination(dest_num=14+godhand+baaj)
     navigate_to_airship_destination("Gagazet")
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
         memory.main.set_encounter_rate(0)
-    #set_game_speed(2)
+    preferred_game_speed()
     
     # Ronso area
     path1 = [
@@ -1744,7 +1831,7 @@ def rusty_sword(godhand:int = 0, baaj:int = 0):
     pathing.approach_actor_by_id(20568)
     FFXC.set_neutral()
     memory.main.click_to_control()
-    #set_game_speed(2)
+    preferred_game_speed()
     
     # Return trip from the rusty sword
     for i in range(len(path3)-1, -1, -1):
@@ -1776,7 +1863,7 @@ def masamune(godhand:int = 0, baaj:int = 0):
     write_big_text("Auron's Celestial")
     # air_ship_destination(dest_num=5+godhand+baaj)
     navigate_to_airship_destination("Djose")
-    #set_game_speed(2)
+    preferred_game_speed()
     
     # Aftermath map
     path = [
@@ -1838,7 +1925,7 @@ def masamune(godhand:int = 0, baaj:int = 0):
     xbox.tap_b()
     xbox.tap_b()
     memory.main.click_to_control()
-    #set_game_speed(2)
+    preferred_game_speed()
     
     # Back towards High/Low roads.
     path = [
@@ -1950,7 +2037,7 @@ def saturn_crest(godhand:int = 0, baaj:int = 0):
     write_big_text("Saturn Crest")
     #air_ship_destination(dest_num=14+godhand+baaj)
     memory.main.click_to_control()
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -1961,7 +2048,7 @@ def saturn_crest(godhand:int = 0, baaj:int = 0):
         pass
     memory.main.click_to_event_temple(1)
     memory.main.click_to_control()
-    #set_game_speed(2)
+    preferred_game_speed()
     
     # Up the mountain.
     path = [
@@ -2010,12 +2097,12 @@ def moon_crest():  # Not used in current route
     # air_ship_destination(dest_num=1)
     navigate_to_airship_destination("Besaid")
     memory.main.click_to_control()
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
         memory.main.set_encounter_rate(0)
-    #set_game_speed(2)
+    preferred_game_speed()
     
     # To the chest, used both directions.
     path = [
@@ -2041,7 +2128,7 @@ def moon_crest():  # Not used in current route
     FFXC.set_neutral()
     memory.main.click_to_control()
     
-    #set_game_speed(2)
+    preferred_game_speed()
     # Return trip
     for i in range(len(path)-1, -1, -1):
         while not pathing.set_movement(path[i]):
@@ -2106,14 +2193,14 @@ def divert_to_stone_south(return_north:bool = False,last_path:bool = False):
     while not pathing.set_movement([185,650]):
         pass
     while memory.main.user_control():
-        pathing.set_movement([250,900])
+        pathing.set_movement([220,820])
     memory.main.await_control()
     while not pathing.set_movement([349,-346]):
         pass
         
     # Approach stone
     speed_check = memory.main.get_game_speed()
-    #memory.main.set_game_speed(0)
+    #set_game_speed(0)
     start_time = int(time.time())  # Record the starting time as an integer.
     while memory.main.user_control():
         current_time = int(time.time())  # Get the current timestamp as an integer.
@@ -2126,7 +2213,7 @@ def divert_to_stone_south(return_north:bool = False,last_path:bool = False):
         
         xbox.tap_b()
     memory.main.click_to_control()
-    #memory.main.set_game_speed(speed_check)
+    #set_game_speed(speed_check)
     
     if last_path:
         return
@@ -2140,7 +2227,9 @@ def divert_to_stone_south(return_north:bool = False,last_path:bool = False):
             pass
         while not pathing.set_movement([-82,-974]):
             pass
-        memory.main.click_to_event_temple(5)
+        while memory.main.get_map() == 138:
+            pathing.set_movement([-140,-970])
+        # memory.main.click_to_event_temple(5)
         
 def divert_to_stone_north(return_north:bool = True):
     # Assumes we've gotten to the map with the two directions sign.
@@ -2151,7 +2240,7 @@ def divert_to_stone_north(return_north:bool = True):
     while not pathing.set_movement([349,-346]):
         pass
     speed_check = memory.main.get_game_speed()
-    #memory.main.set_game_speed(0)
+    #set_game_speed(0)
     start_time = int(time.time())  # Record the starting time as an integer.
     while memory.main.user_control():
         current_time = int(time.time())  # Get the current timestamp as an integer.
@@ -2164,7 +2253,7 @@ def divert_to_stone_north(return_north:bool = True):
         
         xbox.tap_b()
     memory.main.click_to_control()
-    #memory.main.set_game_speed(speed_check)
+    #set_game_speed(speed_check)
     
     if return_north:
         while not pathing.set_movement([45,-297]):
@@ -2176,7 +2265,9 @@ def divert_to_stone_north(return_north:bool = True):
             pass
         while not pathing.set_movement([-82,-974]):
             pass
-        memory.main.click_to_event_temple(5)
+        while memory.main.get_map() == 138:
+            pathing.set_movement([-140,-970])
+        # memory.main.click_to_event_temple(5)
 
 def move_cactuar(cactuar_num:int = 4, checkpoint:int = 0):
     try:
@@ -2227,8 +2318,10 @@ def move_cactuar(cactuar_num:int = 4, checkpoint:int = 0):
 
 
 def engage_cactuar(cactuar_num:int = 99):
-    speed_check = memory.main.get_game_speed()
-    #memory.main.set_game_speed(0)
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+    logger.info("Approaching cactuar")
     if cactuar_num == 6:
         touch_and_go()
     elif cactuar_num == 7:
@@ -2236,12 +2329,21 @@ def engage_cactuar(cactuar_num:int = 99):
     elif cactuar_num == 9:
         while memory.main.user_control():
             pathing.set_movement([7,-200])
+    elif cactuar_num == 4:
+        index = memory.main.actor_index(actor_num=4304)
+        logger.debug(f"Approaching {index}: start")
+        while memory.main.user_control():
+            actor_coords = memory.main.get_actor_coords(actor_index=index)
+            pathing.set_movement(actor_coords)
+            xbox.tap_confirm()
+        logger.debug(f"Approaching {index}: end")
     elif not cactuar_num in [3,10]:
         pathing.approach_actor_by_id(4304)
     if cactuar_num == 9:
         memory.main.click_to_diag_progress(33)
     else:
         memory.main.click_to_diag_progress(41)
+    logger.info("Starting minigame")
     memory.main.click_to_control()
     start_frame = memory.main.get_frame_count()
     last_turn_frame = start_frame
@@ -2327,26 +2429,35 @@ def engage_cactuar(cactuar_num:int = 99):
     logger.debug(f"Final Progress flag: {memory.main.diag_progress_flag()}")
     # If battle started, we will just blindly attack to victory.
     while not memory.main.user_control():
-        if memory.main.battle_active():
-            while not memory.main.battle_wrap_up_active():
-                if memory.main.turn_ready():
+        while memory.main.battle_active():
+            if memory.main.turn_ready():
+                if battle.main.faint_check():
+                    battle.main.revive()
+                else:
                     CurrentPlayer().attack()
-            battle.main.wrap_up()
-        else:
+            else:
+                FFXC.set_neutral()
+        if memory.main.battle_wrap_up_active():
+            FFXC.set_confirm()
+        elif memory.main.diag_skip_possible():
             xbox.tap_confirm()
-    #memory.main.set_game_speed(speed_check)
+        else:
+            FFXC.set_neutral()
+    
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
 
 def cactuars(godhand:int = 0, baaj:int = 0):
     # Assumes airship start.
     # air_ship_destination(dest_num=10+godhand+baaj)
     navigate_to_airship_destination("Bikanel")
     memory.main.update_formation(0, 1, 4)
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
         memory.main.set_encounter_rate(0)
-    ##memory.main.set_game_speed(2)
+    ##preferred_game_speed()
     
     desert_path(start=4, end=40)
     
@@ -2435,13 +2546,13 @@ def cactuars(godhand:int = 0, baaj:int = 0):
     
     # Airship guy.
     desert_path(start=39, end=2)
-    #memory.main.set_game_speed(0)
+    #set_game_speed(0)
     return_to_airship()
     FFXC.set_neutral()
     
 def cactuars_finish(godhand:int = 0, baaj:int = 0):
     logger.debug("== Path to the upper deck.")
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -2482,7 +2593,7 @@ def cactuars_finish(godhand:int = 0, baaj:int = 0):
     navigate_to_airship_destination("Bikanel")
     memory.main.await_control()
     
-    ##memory.main.set_game_speed(2)
+    ##preferred_game_speed()
     desert_path(start=4, end=40)
     divert_to_stone_south(last_path=True)
     
@@ -2508,13 +2619,30 @@ def cactuars_finish(godhand:int = 0, baaj:int = 0):
     check_near_actors(False)
     pathing.approach_actor_by_id(20482)
     memory.main.click_to_control()
+
+    # Second chest (Friend Sphere)
+    path2 = [
+        [418,18],
+        [443,88],
+        [457,167]
+    ]
+    for i in range(len(path2)):
+        while not pathing.set_movement(path2[i]):
+            pass
+    check_near_actors(False)
+    pathing.approach_actor_by_id(20482)
+    memory.main.click_to_control()
+
+    # Back from second chest
+    while not pathing.set_movement([418,18]):
+        pass
     
     for i in range(len(path)-1, 2, -1):
         while not pathing.set_movement(path[i]):
             pass
     
-    desert_path(start=50, end=3)
-    #memory.main.set_game_speed(0)
+    desert_path(start=50, end=40)
+    #set_game_speed(0)
     return_to_airship()
     
     FFXC.set_neutral()
@@ -2808,7 +2936,7 @@ def belgemine(godhand:int = 1, baaj:int = 1):
 def godhand(baaj:int=0):
     write_big_text("Rikku's Celestial")
     # Assumes Baaj already unlocked.
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -2925,12 +3053,12 @@ def sun_sigil(godhand:int = 1, baaj:int = 1, redo_training=False):
     
     # air_ship_destination(dest_num=(12+godhand+baaj))
     navigate_to_airship_destination("Calm Lands")
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
         memory.main.set_encounter_rate(0)
-    ##memory.main.set_game_speed(2)
+    ##preferred_game_speed()
     
     # Dialog with chocobo lady
     while not pathing.set_movement([-637, -246]):
@@ -2958,7 +3086,7 @@ def sun_sigil(godhand:int = 1, baaj:int = 1, redo_training=False):
 
     logger.debug("Catcher Chocobo complete. Let's get our prize!")
     memory.main.await_control()
-    #memory.main.set_game_speed(2)
+    #preferred_game_speed()
     #pathing.approach_actor_by_id(actor_id=20531)
     #FFXC.set_neutral()
     #memory.main.click_to_diag_progress(302)
@@ -2981,12 +3109,12 @@ def sun_sigil(godhand:int = 1, baaj:int = 1, redo_training=False):
         while not pathing.set_movement(path[i]):
             pass
     FFXC.set_neutral()
-    #memory.main.set_game_speed(0)
+    #set_game_speed(0)
     pathing.approach_coords([-851,720])
     
     
     memory.main.click_to_control()
-    #memory.main.set_game_speed(2)
+    #preferred_game_speed()
     get_primer = True
     for i in range(len(path)-2,-1,-1):
         if i == 5 and get_primer:
@@ -3004,7 +3132,7 @@ def sun_sigil(godhand:int = 1, baaj:int = 1, redo_training=False):
         pass
     while not pathing.set_movement([-656,-64]):
         pass
-    #memory.main.set_game_speed(0)
+    #set_game_speed(0)
     return_to_airship()
     
 
@@ -3272,12 +3400,12 @@ def venus_crest(godhand:int = 1, baaj:int = 1):
     
     # air_ship_destination(dest_num=(7+godhand+baaj))
     navigate_to_airship_destination("Guadosalam")
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
         memory.main.set_encounter_rate(0)
-    ##memory.main.set_game_speed(2)
+    ##preferred_game_speed()
     
     
     path = [
@@ -3337,7 +3465,7 @@ def venus_crest(godhand:int = 1, baaj:int = 1):
                 FFXC.set_neutral()
                 memory.main.click_to_control()
     
-    ##memory.main.set_game_speed(0)
+    ##set_game_speed(0)
     return_to_airship()
 
 def besaid_destro(godhand:int = 1, baaj:int = 1, jecht_sphere:bool=False, checkpoint:int = 0):
@@ -3348,7 +3476,7 @@ def besaid_destro(godhand:int = 1, baaj:int = 1, jecht_sphere:bool=False, checkp
     # air_ship_destination(dest_num=(1+baaj))
     navigate_to_airship_destination("Besaid")
     memory.main.update_formation(0, 4, 6)
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -3392,7 +3520,7 @@ def besaid_destro(godhand:int = 1, baaj:int = 1, jecht_sphere:bool=False, checkp
             new_game(gamestate="reload_autosave")
             logger.debug("Selecting save number.")
             load_game.load_save_num(0)
-    split_timer()
+    # split_timer()
     memory.main.await_control()
 
     path = [
@@ -3542,7 +3670,7 @@ def kilika_destro(godhand:int = 0, baaj:int = 0):
     #write_custom_message("Showcase!")
     # air_ship_destination(dest_num=(2+baaj))
     navigate_to_airship_destination("Kilika")
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -3735,7 +3863,7 @@ def djose_destro(godhand:int = 1, baaj:int = 1):
     #write_custom_message("Showcase!")
     # air_ship_destination(dest_num=(5+godhand+baaj))
     navigate_to_airship_destination("Djose")
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -3826,7 +3954,7 @@ def ice_destro(godhand:int = 1, baaj:int = 1):
     #write_custom_message("Showcase!")
     # air_ship_destination(dest_num=(9+godhand+baaj))
     navigate_to_airship_destination("Macalania")
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
@@ -3858,7 +3986,7 @@ def ice_destro(godhand:int = 1, baaj:int = 1):
                 success = yojimbo_battle(flee_available=False)
                 logger.debug(f"Yojimbo results: {success}")
                 if success:
-                    split_timer()
+                    # split_timer()
                     memory.main.update_formation(0, 4, 6)
                     area.mac_temple.escape(dark_aeon=True)
                     checkpoint = 33
@@ -3934,32 +4062,49 @@ def sun_crest(godhand:int = 1, baaj:int = 1, face_bahamut=True, get_crest=True):
     # air_ship_destination(dest_num=(15+godhand+baaj))
     navigate_to_airship_destination("Zanarkand")
     memory.main.update_formation(0, 3, 5)
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:
         memory.main.set_encounter_rate(0)
     # memory.main.set_gil_value(999999999)
     
-    while not pathing.set_movement([114,32]):
-        pass
-    FFXC.set_neutral()
-    memory.main.wait_frames(15)
-    xbox.menu_left()
-    xbox.menu_b()
-    memory.main.wait_frames(10)
-    memory.main.click_to_control()
-    
-    while not pathing.set_movement([6,1644]):
-        pass
-    FFXC.set_neutral()
-    thismap = memory.main.get_map()
-    while memory.main.get_map() == thismap:
-        memory.main.wait_frames(15)
-        xbox.menu_up()
-        xbox.menu_b()
-    memory.main.wait_frames(10)
-    memory.main.click_to_control()
+    while memory.main.get_map() != 316:
+        if memory.main.user_control():
+            # Campfire between Gagazet and Zanarkand
+            if memory.main.get_map() == 313:
+                if memory.main.get_coords()[1] < -44:
+                    pathing.set_movement([95,-35])
+                else:
+                    while not pathing.set_movement([114,32]):
+                        pass
+                    FFXC.set_neutral()
+                    memory.main.wait_frames(15)
+                    xbox.menu_left()
+                    xbox.menu_b()
+                    memory.main.wait_frames(10)
+
+            # Temple gates (yes I know it's a Blitzball stadium)
+            elif memory.main.get_map() == 314:
+                while not pathing.set_movement([6,1644]):
+                    pass
+                FFXC.set_neutral()
+                thismap = memory.main.get_map()
+                while memory.main.get_map() == thismap:
+                    memory.main.wait_frames(15)
+                    xbox.menu_up()
+                    xbox.menu_b()
+                memory.main.wait_frames(10)
+
+            # Ramp down from Gagazet
+            elif memory.main.get_map() == 362:
+                pathing.set_movement([-305,430])
+
+            # Zanarkand's broken road/path
+            elif memory.main.get_map() == 225:
+                pathing.set_movement([-1,-1100])
+        else:
+            FFXC.set_neutral()
     
     while not pathing.set_movement([-1,38]):
         pass
@@ -3992,6 +4137,7 @@ def sun_crest(godhand:int = 1, baaj:int = 1, face_bahamut=True, get_crest=True):
     
     if face_bahamut:
         # Room with save sphere
+        memory.main.update_formation(0, 4, 6)
         while pathing.set_movement([-6,10]):
             pass
         while memory.main.user_control():
@@ -4010,7 +4156,7 @@ def sun_crest(godhand:int = 1, baaj:int = 1, face_bahamut=True, get_crest=True):
                 pathing.set_movement([0,200])
         
             xbox.click_to_battle()
-            #memory.main.set_game_speed(2)
+            #preferred_game_speed()
             cur_gil = min(memory.main.get_gil_value(),99999999)
             #cur_gil = memory.main.get_gil_value()
             success = yojimbo_battle(flee_available=False)
@@ -4022,8 +4168,6 @@ def sun_crest(godhand:int = 1, baaj:int = 1, face_bahamut=True, get_crest=True):
                 new_game(gamestate="reload_autosave")
                 logger.debug("Selecting save number.")
                 load_game.load_save_num(0)
-            else:
-                split_timer()
         memory.main.await_control()
 
     if get_crest:
@@ -4077,7 +4221,7 @@ def sun_crest(godhand:int = 1, baaj:int = 1, face_bahamut=True, get_crest=True):
         elif coords[1] < -185:
             pathing.set_movement([0,-170])
     
-    #memory.main.set_game_speed(0)
+    #set_game_speed(0)
     return_to_airship()
 
 def upgrade_celestials(godhand:int=1, baaj:int=1, Yuna:bool=False, Wakka:bool=False,Tidus_only=False):
@@ -4162,7 +4306,7 @@ def end_showcase(godhand:bool=False, baaj:bool=False):
     # air_ship_destination(dest_num=14+godhand+baaj)
     navigate_to_airship_destination("Gagazet")
     memory.main.click_to_control()
-    memory.main.check_nea_armor()
+    memory.equipment.check_nea_armor()
     if game_vars.ne_armor() != 255:
         equip_armor(character=game_vars.ne_armor(), ability=0x801D)
     else:

@@ -23,6 +23,8 @@ def path():
         menu.equip_weapon(character=2, ability=0x8002, full_menu_close=False)
     memory.main.update_formation(Tidus, Wakka, Auron)
     memory.main.close_menu()
+    
+    memory.main.preferred_game_speed()
 
     count_battles = 0
     checkpoint = 0
@@ -188,6 +190,9 @@ def trials(destro:bool=False):
     if game_vars.story_mode() or game_vars.platinum():
         destro = True
     memory.main.click_to_control()
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
 
     checkpoint = 0
     while memory.main.get_map() != 90:
@@ -412,6 +417,9 @@ def trials(destro:bool=False):
         FFXC.set_movement(1, 1)
         memory.main.await_event()
         FFXC.set_neutral()
+        
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
 
     xbox.name_aeon("Ixion")
 

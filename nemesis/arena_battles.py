@@ -6,6 +6,10 @@ import battle.overdrive
 import battle.utils
 import load_game
 import memory.main
+from memory.main import get_active_battle_formation, get_item_count
+import memory.equipment
+from memory.equipment import equipped_weapon_has_ability
+from memory.unlocks import od_mode_unlocks
 import menu
 import nemesis.arena_select
 from nemesis.arena_prep import arena_npc
@@ -20,7 +24,7 @@ import xbox
 
 from memory.yojimbo_rng import zanmato_gil_needed, first_turn_action_occurs
 from players import CurrentPlayer, Rikku, Tidus, Wakka, Yojimbo, Yuna, Lulu
-from json_ai_files.write_seed import write_big_text
+from json_ai_files.write_seed import write_big_text, current_big_text
 from gamestate import game
 from sphere_grid.completion_functions import get_grid
 
@@ -34,11 +38,15 @@ FFXC = xbox.controller_handle()
 
 def zan_ready():
     needed_amount = zanmato_gil_needed()  # Set value
-    if needed_amount > memory.main.get_gil_value() or first_turn_action_occurs():
+    if needed_amount > memory.main.get_gil_value():
         return False
-    if Yuna.overdrive_percent() < 100:
+    if needed_amount > 258000:
         return False
-    return True
+    if first_turn_action_occurs():
+        return False
+    if Yuna.has_overdrive():
+        return True
+    return False
 
 def update_stream():
     success = 0
@@ -243,21 +251,24 @@ def aeon_start():
     screen.await_turn()
     battle.main.buddy_swap(Yuna)
     battle.main.aeon_summon(4)
+    logger.debug(f"Aeon Start: {memory.main.battle_active()}")
     while not Tidus.is_turn():
         if memory.main.turn_ready():
+            logger.debug(f"Turn started: {CurrentPlayer().raw_id()}")
             if screen.turn_aeon():
                 CurrentPlayer().attack()
             else:
                 CurrentPlayer().defend()
         elif not memory.main.battle_active():
+            logger.debug("aeon_start: Battle has ended?!")
             return False
 
 
 @battle.utils.speedup_decorator
 def yojimbo_battle(
-    flee_available:bool=True, 
-    diag_after:bool=False, 
-    arena:bool=True, 
+    flee_available:bool=True,
+    diag_after:bool=False,
+    arena:bool=True,
     anima:int=0
 ):
     if game.state == "Nem_Arena" and game_vars.platinum():
@@ -265,19 +276,23 @@ def yojimbo_battle(
     success_check = False
     aeon_summoned = False
     zanmato_gil_needed()  # Report
+    update_stream()
     while not (memory.main.turn_ready() and Yuna.is_turn()):
-        if not Yuna.active():
-            battle.main.buddy_swap(Yuna)
-        elif memory.main.turn_ready():
-            CurrentPlayer().defend()
-            memory.main.wait_frames(15)
-        if not memory.main.battle_active():
-            break
+        logger.debug(f"Yojimbo Battle (1): {memory.main.battle_active()}")
+        if memory.main.turn_ready():
+            if not Yuna.active():
+                battle.main.buddy_swap(Yuna)
+            else:
+                CurrentPlayer().defend()
+                memory.main.wait_frames(15)
+        if memory.main.battle_results() == 1:
+            return False
     if memory.main.battle_active():
+        logger.debug(f"Yojimbo Battle (2): {memory.main.battle_active()}")
         logger.debug("Yuna Overdrive to summon Yojimbo")
         Yuna.overdrive(aeon_num=5+anima)
         aeon_summoned=True
-        if memory.main.game_over():
+        if memory.main.battle_results() == 1:
             return False
         
         needed_amount = zanmato_gil_needed()  # Set value
@@ -289,6 +304,7 @@ def yojimbo_battle(
         Yojimbo.pay(gil_value=needed_amount)
         memory.main.wait_frames(90)
     while not memory.main.battle_wrap_up_active():
+        logger.debug(f"Yojimbo Battle (3): {memory.main.battle_wrap_up_active()}")
         if memory.main.turn_ready():
             if Yuna.is_turn():
                 if not aeon_summoned:
@@ -317,13 +333,14 @@ def yojimbo_battle(
             else:
                 CurrentPlayer().defend()
     
-        if memory.main.game_over():
+        if memory.main.battle_results() == 1:
             success_check = False
             return False
-    if memory.main.game_over():
+    if memory.main.battle_results() == 1:
         success_check = False
         return False
     
+    update_stream()
     if arena:
         logger.debug("Yojimbo Battle is complete.")
         # After battle stuff
@@ -345,8 +362,11 @@ def yojimbo_battle(
         return success_check
 
 def one_eye_battle(killer:str = "any",drops_for:int = 0, cap_weap=True):
-    if memory.main.equipped_weapon_has_ability(char_num=0, ability_num=0x807A):
-        menu.equip_weapon(character=0, ability=32772,full_menu_close=True)  # Evade & Counter (Caldabolg)
+    if equipped_weapon_has_ability(char_num=0, ability_num=0x807A):
+        menu.equip_celestial(character=0)
+
+    write_big_text(f"One-Eye: Attempting to obtain Triple-AP weapon\nRecipient: {drops_for}")
+    report_odap_weaps()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -354,37 +374,74 @@ def one_eye_battle(killer:str = "any",drops_for:int = 0, cap_weap=True):
     battle.main.one_eye(killer=killer)
     game_vars.arena_success(array_num=1, index=5)
     nemesis.arena_select.arena_menu_select(4)
-    restock_downs(skip_armor=True)
+    
+    write_big_text(f"One-Eye: Battle Complete\nRecipient: {drops_for}")
+    report_odap_weaps()
 
+    restock_downs(skip_armor=True)
     # Now we need to equip and customize the armor.
     menu.auto_sort_equipment(manual="n")
-    menu.add_ability(
-        owner=drops_for,
-        equipment_type=0,
-        ability_array=[32787, 255, 255, 255],
-        ability_index=0x8011,
-        slot_count=3,
-        navigate_to_equip_menu=True,
-        exit_out_of_current_weapon=True,
-        close_menu=True,
-        full_menu_close=True,
-    )
-    game_vars.plat_triple_ap_update(drops_for)
-    if drops_for in [4,6]:
+    if memory.main.get_item_count(107) >= 10:
         menu.add_ability(
             owner=drops_for,
             equipment_type=0,
-            ability_array=[32787, 0x8011, 255, 255],
-            ability_index=0x8001,
+            ability_array=[0x8013, 255, 255, 255],
+            ability_index=0x8011,
             slot_count=3,
             navigate_to_equip_menu=True,
             exit_out_of_current_weapon=True,
             close_menu=True,
             full_menu_close=True,
         )
-    menu.equip_weapon(character=drops_for, ability_list=[32787,0x8011],full_menu_close=True)
+        game_vars.plat_triple_ap_update(drops_for)
+        
+        if drops_for in [4,6]:
+            if memory.main.get_item_count(96) >= 1:
+                menu.add_ability(
+                    owner=drops_for,
+                    equipment_type=0,
+                    ability_array=[0x8013, 0x8011, 255, 255],
+                    ability_index=0x8001,
+                    slot_count=3,
+                    navigate_to_equip_menu=True,
+                    exit_out_of_current_weapon=True,
+                    close_menu=True,
+                    full_menu_close=True,
+                )
+        elif memory.main.get_item_count(111) >= 30:
+            menu.add_ability(
+                owner=drops_for,
+                equipment_type=0,
+                ability_array=[0x8013, 0x8011, 255, 255],
+                ability_index=0x800F,
+                slot_count=3,
+                navigate_to_equip_menu=True,
+                exit_out_of_current_weapon=True,
+                close_menu=True,
+                full_menu_close=True,
+            )
+        elif memory.main.get_item_count(110) >= 30:
+            menu.add_ability(
+                owner=drops_for,
+                equipment_type=0,
+                ability_array=[0x8013, 0x8011, 255, 255],
+                ability_index=0x800E,
+                slot_count=3,
+                navigate_to_equip_menu=True,
+                exit_out_of_current_weapon=True,
+                close_menu=True,
+                full_menu_close=True,
+            )
     if cap_weap:
         menu.equip_weapon(character=0, ability=0x807A,full_menu_close=True)
+        if not drops_for in [0]:
+            menu.equip_weapon(character=drops_for, ability_list=[0x8013,0x8011],full_menu_close=True)
+    else:
+        menu.equip_weapon(character=drops_for, ability_list=[0x8013,0x8011],full_menu_close=True)
+    
+    write_big_text(f"One-Eye: Customize Complete\nRecipient: {drops_for}")
+    report_odap_weaps()
+
 
 @battle.utils.speedup_decorator
 def basic_quick_attacks(
@@ -394,6 +451,10 @@ def basic_quick_attacks(
     game_over_return:bool=False,
     quick_return:bool=False
 ):
+    if memory.main.battle_results() == 2:
+        return True
+    if memory.main.battle_results() == 1:
+        return False
     logger.info(f"Battle Start:{memory.main.get_encounter_id()}")
     FFXC.set_neutral()
     item_thrown = skip_throw
@@ -404,6 +465,9 @@ def basic_quick_attacks(
         bool(first_turn_action_occurs())
     )
     while not memory.main.battle_wrap_up_active():
+        logger.debug(f"basic_quick_attacks: {memory.main.battle_wrap_up_active()} | {memory.main.game_over()}")
+        if memory.main.game_over():
+            break
         if memory.main.turn_ready():
             if Tidus.is_turn():
                 logger.warning(f"Tidus MP: {Tidus.mp()}")
@@ -424,27 +488,7 @@ def basic_quick_attacks(
             elif screen.turn_aeon():
                 CurrentPlayer().attack()
             elif Yuna.is_turn():
-                if not item_thrown:
-                    logger.debug("Yuna will attempt to throw an item.")
-                    twin_slot = memory.main.get_use_items_slot(item_num=66)
-                    three_slot = memory.main.get_use_items_slot(item_num=69)
-                    logger.debug(f"Slots for throwable items: {twin_slot}, {three_slot}")
-                    
-                    if memory.main.get_encounter_id() in [788,797,800]:
-                        logger.debug("Do not throw an item for this battle.")
-                        Yuna.defend()
-                    elif twin_slot != 255:
-                        # Twin stars, one target.
-                        # battle.main.use_item(slot=twin_slot,target=0)
-                        battle.main.use_item_new(item=66)
-                    elif three_slot != 255:
-                        # battle.main.use_item(slot=three_slot)
-                        battle.main.use_item_new(item=69)
-                    else:
-                        Yuna.defend()
-                    #memory.main.wait_seconds(10)
-                    item_thrown = True
-                elif yojimbo_summon:
+                if yojimbo_summon:
                     logger.debug("Yuna will attempt to summon Yojimbo (RNG manip)")
                     if game_vars.platinum():
                         battle.main.aeon_summon(6)
@@ -458,10 +502,12 @@ def basic_quick_attacks(
                 ):
                     logger.debug("Yuna will attack to gain Overdrive charge")
                     Yuna.attack()
-                elif not Yuna.active():
-                    battle.main.buddy_swap(Yuna)
                 elif not Tidus.active():
                     battle.main.buddy_swap(Tidus)
+                elif not Wakka.active():
+                    battle.main.buddy_swap(Wakka)
+                elif not Rikku.active():
+                    battle.main.buddy_swap(Rikku)
                 else:
                     logger.debug("Yuna will defend")
                     Yuna.defend()
@@ -471,26 +517,36 @@ def basic_quick_attacks(
                 Wakka.attack()
             elif Wakka.is_turn() and prefer_overdrives and memory.main.get_overdrive_battle(4) == 100:
                 Wakka.overdrive(reels="attack")
+            
             elif not Wakka.active():
                 battle.main.buddy_swap(Wakka)
             else:
                 CurrentPlayer().defend()
 
+    logger.debug("basic_quick_attacks Battle Complete")
     # After battle stuff
-    battle.main.wrap_up()
-    logger.debug("Battle is complete.")
-    if (game_over_return and memory.main.game_over()) or quick_return:
+    logger.debug(f"basic_quick_attacks results: {memory.main.battle_results()}")
+    if quick_return:
+        logger.debug("Quick return")
         return False
-    memory.main.wait_frames(2)
-    while not memory.main.diag_skip_possible():
-        pass
-    memory.main.wait_frames(1)
-    nemesis.arena_select.arena_menu_select(4)
-    memory.main.update_formation(Tidus, Yuna, Rikku)
-    if restore_mp:
-        save_game(actually_save=False)
-    return memory.main.battle_arena_results()
-
+    if memory.main.battle_results() != 1:
+        logger.debug("Battle Win.")
+        battle.main.wrap_up()
+        if (game_over_return and memory.main.battle_results() == 1) or quick_return:
+            return False
+        memory.main.wait_frames(2)
+        while not memory.main.diag_skip_possible():
+            pass
+        memory.main.wait_frames(1)
+        nemesis.arena_select.arena_menu_select(4)
+        memory.main.update_formation(Tidus, Yuna, Rikku)
+        if restore_mp:
+            save_game(actually_save=False)
+        return memory.main.battle_arena_results()
+    else:
+        logger.debug("Battle Loss.")
+        battle.main.wrap_up()
+        return False
 
 
 @battle.utils.speedup_decorator
@@ -500,6 +556,7 @@ def basic_attack(
     logger.debug(f"Battle Start:{memory.main.get_encounter_id()}")
     FFXC.set_neutral()
     while not memory.main.battle_wrap_up_active():
+        logger.debug(f"basic_attack: {memory.main.battle_wrap_up_active()}")
         if memory.main.turn_ready():
             if Tidus.is_turn():
                 if mega_phoenix and screen.faint_check() >= 2:
@@ -512,12 +569,19 @@ def basic_attack(
                 CurrentPlayer().attack()
             elif screen.turn_aeon():
                 CurrentPlayer().attack()
+            elif screen.faint_check() >= 1:
+                battle.main.revive(item_num=6)
+            # elif not Tidus.active():
+            #     battle.main.buddy_swap(Tidus)
+            # elif not Rikku.active():
+            #     battle.main.buddy_swap(Rikku)
             else:
                 CurrentPlayer().defend()
 
+    logger.debug("basic_attack: Battle is complete.")
+    logger.debug(f"basic_attack results: {memory.main.battle_results()}")
     # After battle stuff
     battle.main.wrap_up()
-    logger.debug("Battle is complete.")
     memory.main.wait_frames(2)
     while not memory.main.diag_skip_possible():
         pass
@@ -529,7 +593,7 @@ def basic_attack(
 def restock_downs(skip_armor:bool=False):
     # update_stream()
     logger.debug("Restocking phoenix downs")
-    if memory.main.get_item_count_slot(memory.main.get_item_slot(6)) >= 80:
+    if memory.main.get_item_count_slot(memory.main.get_item_slot(6)) >= 60:
         logger.debug("Restock not needed. Disregard.")
         return
     if not skip_armor:
@@ -568,29 +632,39 @@ def battles_1():
         nemesis.arena_select.arena_return()
     update_stream()
     menu.tidus_slayer(od_pos=0)
-    if not memory.main.equipped_weapon_has_ability(char_num=1, ability_num=0x8019):
-        menu.equip_weapon(character=1, ability=0x8019, full_menu_close=True)
+    if not equipped_weapon_has_ability(char_num=1, ability_num=0x8019):
+        menu.equip_weapon(character=1, ability=0x8019, full_menu_close=False)
+    if not equipped_weapon_has_ability(char_num=6, ability_num=0x8001):
+        menu.equip_weapon(character=6, ability=0x8001, full_menu_close=True)
     logger.debug("Mark 1")
+    update_stream()
 
-    check_yojimbo_possible()
+    engage_yojimbo_if_possible()
+    update_stream()
+    memory.main.update_formation(Tidus, Wakka, Rikku)
+
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
     nemesis.arena_select.start_fight(area_index=13, monster_index=2)
+    aeon_start()
     while not basic_quick_attacks(mega_phoenix=True):
         logger.debug("Battle not completed successfully.")
         restock_downs()
-        memory.main.update_formation(Tidus, Yuna, Rikku)
+        memory.main.update_formation(Tidus, Wakka, Rikku)
         touch_save()
         arena_npc()
         nemesis.arena_select.arena_menu_select(1)
         nemesis.arena_select.start_fight(area_index=13, monster_index=2)
+        aeon_start()
     game_vars.arena_success(array_num=0, index=2)
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
     memory.main.update_formation(Tidus, Yuna, Rikku)
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
     
 
     nemesis.arena_select.arena_menu_select(4)
@@ -607,7 +681,9 @@ def battles_1():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -622,7 +698,9 @@ def battles_1():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
 
 def battles_2():
@@ -633,7 +711,7 @@ def battles_2():
         menu.tidus_slayer(od_pos=0)
         recharge_overdrives(check_weap=False)
     menu.tidus_slayer(od_pos=5)
-    check_yojimbo_possible()
+    engage_yojimbo_if_possible()
     memory.main.update_formation(Tidus, Yuna, Wakka)
 
     arena_npc()
@@ -653,7 +731,9 @@ def battles_2():
     menu.tidus_slayer(od_pos=1)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -668,7 +748,9 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -684,7 +766,9 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -699,7 +783,9 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -714,7 +800,9 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -728,7 +816,9 @@ def battles_2():
     game_vars.arena_success(array_num=0, index=7)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -743,7 +833,9 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     nemesis.arena_select.arena_menu_select(4)
     arena_npc()
@@ -761,30 +853,41 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
+    memory.main.update_formation(Tidus, Wakka, Rikku)
 
-    arena_npc()
-    nemesis.arena_select.arena_menu_select(1)
-    nemesis.arena_select.start_fight(area_index=13, monster_index=1)
-    aeon_start()
-    battle.main.auto_life(target=0)
-    while not basic_quick_attacks(skip_throw=True):
-        logger.debug("Battle not completed successfully.")
-        restock_downs()
+    array1,array2,array3 = game_vars.arena_arrays()
+    while array1[1] != 1:
         arena_npc()
         nemesis.arena_select.arena_menu_select(1)
         nemesis.arena_select.start_fight(area_index=13, monster_index=1)
         aeon_start()
-        battle.main.auto_life(target=0)
-    game_vars.arena_success(array_num=0, index=1)
-    nemesis.arena_select.arena_menu_select(4)
-    restock_downs()
+        if memory.main.battle_results() == 0:
+            battle.main.auto_life(target=0)
+            while not basic_quick_attacks(skip_throw=True):
+                logger.debug("Battle not completed successfully.")
+                restock_downs()
+                touch_save()
+                memory.main.update_formation(Tidus, Wakka, Rikku)
+        elif memory.main.battle_results() == 1:
+            nemesis.arena_select.arena_menu_select(4)
+            restock_downs()
+        if memory.main.battle_results() == 2:
+            game_vars.arena_success(array_num=0, index=1)
+            nemesis.arena_select.arena_menu_select(4)
+            restock_downs()
+        array1,array2,array3 = game_vars.arena_arrays()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
     if Tidus.overdrive_percent() != 100:
         menu.tidus_slayer(od_pos=0)
         recharge_overdrives(check_weap=False)
-    check_yojimbo_possible()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -800,7 +903,9 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     nemesis.arena_select.arena_menu_select(4)
     touch_save()
@@ -817,8 +922,12 @@ def battles_2():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
-    if game_vars.arena_arrays()[1][5] != 1:
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
+
+    array1,array2,array3 = game_vars.arena_arrays()
+    if array1[5] != 1:
         nemesis.arena_select.arena_menu_select(4)
         touch_save()
         arena_npc()
@@ -834,7 +943,9 @@ def battles_2():
         nemesis.arena_select.arena_menu_select(4)
         restock_downs()
 
-        check_yojimbo_possible()
+        update_stream()
+        engage_yojimbo_if_possible()
+    update_stream()
 
     nemesis.arena_select.arena_menu_select(4)
     touch_save()
@@ -852,19 +963,21 @@ def battles_2():
     restock_downs()
     touch_save()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
 
 def juggernaught_battle():
     attack_count = 0
-    nulblaze_used = False
+    nulblaze_used = not Tidus.knows_w_magic(ability_name="NulBlaze")
+    
     yojimbo_summon = (
         bool(zanmato_gil_needed() > 258000) or
         bool(first_turn_action_occurs())
     )
     mega_phoenix = False
     revive = False
-    battle.main.auto_life(target=0)
     while not memory.main.battle_wrap_up_active():
         if memory.main.turn_ready():
             ab_pot_slot = memory.main.get_use_items_slot(item_num=20)
@@ -872,11 +985,10 @@ def juggernaught_battle():
                 if screen.faint_check() >= 2:
                     battle.main.revive(item_num=7)
                     mega_phoenix = True
-                elif attack_count > 5 and not nulblaze_used:
+                elif not nulblaze_used:
                     battle.main.nulblaze()
                     nulblaze_used = True
                 elif memory.main.get_overdrive_battle(0) == 100:
-                    #Tidus.overdrive(version=od_version)
                     Tidus.overdrive()
                     attack_count += 1
                 elif Tidus.mp() >= 36:
@@ -897,6 +1009,8 @@ def juggernaught_battle():
             elif Yojimbo.is_turn():
                 # May still be able to get it?
                 Yojimbo.pay(gil_value=1)
+            elif screen.faint_check() >= 1:
+                battle.main.revive()
             else:
                 CurrentPlayer().defend()
     battle.main.wrap_up()
@@ -939,18 +1053,20 @@ def juggernaut_single():
 
 def juggernaut_farm(include_yojimbo:bool=True):
     if include_yojimbo:
-        check_yojimbo_possible()
+        engage_yojimbo_if_possible()
     if include_yojimbo and game_vars.platinum():
         logger.debug(f"Merging Plat and Nemesis. We already did Juggernaught farm. Return.")
         return
     write_custom_message("Detour 1\nJuggernauts for\nMAXIMUM STRENGTH!!!")
-    if not memory.main.equipped_armor_has_ability(char_num=0, ability_num=0x800A):
-        menu.equip_armor(character=0, ability=0x800A, full_menu_close=False)
-    if not memory.main.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
+    if not memory.equipment.equipped_armor_has_ability(char_num=0, ability_num=0x8056):
+        menu.equip_armor(character=0, ability=0x8056, full_menu_close=False)
+    if not memory.equipment.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
         menu.equip_armor(character=4, ability=0x800A)
+    if not memory.equipment.equipped_armor_has_ability(char_num=1, ability_num=0x800A):
+        menu.equip_armor(character=1, ability=0x800A)
     power_count = memory.main.get_item_count_slot(memory.main.get_item_slot(87))
     if game_vars.platinum():
-        memory.main.update_formation(Tidus, Wakka, Rikku)
+        memory.main.update_formation(Tidus, Wakka, Yuna)
         big_text = f"Strength Sphere count: {power_count}/16"
     else:
         memory.main.update_formation(Tidus, Yuna, Rikku)
@@ -988,7 +1104,7 @@ def juggernaut_farm(include_yojimbo:bool=True):
             memory.main.set_item_count(item_num=87,quantity=16)
         power_count = memory.main.get_item_count_slot(memory.main.get_item_slot(87))
         if game_vars.platinum():
-            memory.main.update_formation(Tidus, Wakka, Rikku)
+            memory.main.update_formation(Tidus, Wakka, Yuna)
             big_text = f"Strength Sphere count: {power_count}/16"
         else:
             memory.main.update_formation(Tidus, Yuna, Rikku)
@@ -997,7 +1113,7 @@ def juggernaut_farm(include_yojimbo:bool=True):
         touch_save()
         restock_downs()
         if include_yojimbo:
-            check_yojimbo_possible()
+            engage_yojimbo_if_possible()
     logger.debug("Good to go on strength spheres")
     game_vars.arena_success(array_num=1, index=12)
     logger.debug("Starting menu to finish strength.")
@@ -1010,56 +1126,240 @@ def juggernaut_farm(include_yojimbo:bool=True):
     logger.debug("Touch save sphere, and then good to go.")
 
 
-def vidatu_farm_done():
-    logger.debug(f"Slot: {memory.main.get_item_slot(87)}")
-    if memory.main.get_item_slot(86) > 250:
-        return False
-    # grid_instance = get_grid()
-    # empty_need = min(96, grid_instance.count_nodes_of_type(node_type=0x01))
-    empty_need = 96
-    if memory.main.get_item_count_slot(memory.main.get_item_slot(86)) < empty_need:
-        return False
-    return True
-
-
-def vidatu_farm():
-    # grid_instance = get_grid()
-    # empty_need = min(96, grid_instance.count_nodes_of_type(node_type=0x01))
-    empty_need = 96
-    current = memory.main.get_item_count_slot(memory.main.get_item_slot(86))
-    write_custom_message(f"Detour 2\Vidatu for MP nodes\n{current}/{empty_need}")
-    if not memory.main.equipped_armor_has_ability(char_num=0, ability_num=0x800A):
-        logger.debug("Vidatu: armor for Tidus")
-        menu.equip_armor(character=0, ability=0x800A, full_menu_close=False)
-    if not memory.main.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
-        logger.debug("Vidatu: armor for Wakka")
-        menu.equip_armor(character=4, ability=0x800A)
-    memory.main.update_formation(Tidus, Wakka, Rikku)
-    big_text = f"MP Sphere count: {current}/{empty_need}"
-    while not vidatu_farm_done():
+def mdef_farm():
+    grid_instance = get_grid()
+    grid_instance.check_all_node_types()
+    empty_need = min(96, grid_instance.count_remaining_fillers())
+    # empty_need = 97
+    current = memory.main.get_item_count(90)
+    big_text = f"Mdef Sphere count: {current}/{empty_need}"
+    write_big_text(big_text)
+    # write_custom_message(big_text)
+    if equipped_weapon_has_ability(char_num=0, ability_num=0x807A):
+        menu.equip_celestial(character=0)
+    if not equipped_weapon_has_ability(char_num=6, ability_num=0x8001):
+        menu.equip_weapon(character=6, ability_list=[0x8001,0x8007,0x8011],full_menu_close=True)
+    if not equipped_weapon_has_ability(char_num=4, ability_num=0x8002):
+        menu.equip_weapon(character=4, ability_list=[0x8002,0x8007,0x8011],full_menu_close=True)
+    if not memory.equipment.equipped_armor_has_ability(char_num=0, ability_num=0x8056):
+        logger.debug("MD: armor for Tidus")
+        menu.equip_best_armor(character=0)
+    if not memory.equipment.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
+        logger.debug("MD: armor for Wakka")
+        menu.equip_best_armor(character=4)
+    if not memory.equipment.equipped_armor_has_ability(char_num=6, ability_num=0x800A):
+        logger.debug("MD: armor for Rikku")
+        menu.equip_best_armor(character=6)
+    while current < empty_need:
+        if not equipped_weapon_has_ability(char_num=0, ability_num=0x8004):
+            menu.equip_celestial(character=0)
         if memory.main.get_gil_value() < 10000:
-            item_dump()
+            nemesis.arena_select.item_dump()
+            nemesis.arena_select.arena_menu_select(4)
+        elif len(memory.equipment.all_equipment()) > 150:
+            nemesis.arena_select.item_dump()
+            nemesis.arena_select.arena_menu_select(4)
         memory.main.update_formation(Tidus, Wakka, Rikku)
+        write_big_text(big_text)
         arena_npc()
         nemesis.arena_select.arena_menu_select(1)
-        nemesis.arena_select.start_fight(area_index=14, monster_index=4)
-        write_big_text(big_text)
-        basic_quick_attacks(mega_phoenix=False,skip_throw=True)
-        if game_vars.check_plat_test_mode():
-            # Only works if plat test mode is active.
-            memory.main.set_item_count(item_num=86,quantity=99)
+        nemesis.arena_select.start_fight(area_index=14, monster_index=5)
+        basic_quick_attacks(mega_phoenix=False,skip_throw=True,quick_return=True)
+        # if game_vars.check_plat_test_mode():
+        #     # Only works if plat test mode is active.
+        #     memory.main.set_item_count(item_num=86,quantity=99)
         nemesis.arena_select.arena_menu_select(4)
-        current = memory.main.get_item_count_slot(memory.main.get_item_slot(86))
-        big_text = f"MP Sphere count: {current}/{empty_need}"
-        write_custom_message(f"Detour 2\Vidatu for MP nodes\n{current}/{empty_need}")
+        current = memory.main.get_item_count(90)
+        big_text = f"Mdef Sphere count: {current}/{empty_need}"
+        write_big_text(big_text)
+        # write_custom_message(big_text)
         touch_save()
         restock_downs()
-    write_big_text("")
-    logger.debug("Good to go on MP spheres spheres")
-    game_vars.arena_success(array_num=1, index=4)
+    # memory.main.wait_frames(300)
+    # write_big_text("")
+    logger.debug("Good to go on Mdef spheres spheres")
+    # game_vars.arena_success(array_num=1, index=5)
     nemesis.arena_select.arena_menu_select(4)
+
+    # Now it's worth checking for better ODAP equpiment
+    mdef_follow_up()
+
     memory.main.update_formation(Tidus, Yuna, Rikku)
     logger.debug("Touch save sphere, and then good to go.")
+
+def mdef_follow_up(allow_two_slot:bool=False, equip_all=False):
+    menu.auto_sort_equipment(manual="n")
+    memory.equipment.refresh_equipment()
+    upgrade_array = memory.equipment.retest_odap_candidates(allow_two=allow_two_slot)
+    logger.manip(upgrade_array)
+    for i in range(7):
+        best_existing = memory.equipment.find_best_odap(i, allow_two_slot=allow_two_slot)
+        if best_existing is None:
+            logger.debug("No best weapon found.")
+            continue
+        force_done = False
+        while not force_done and best_existing.slot_count() + best_existing.abilities().count(255) != 4:
+            if not 0x8013 in best_existing.abilities() and get_item_count(108) >= 50:
+                logger.debug("Adding 0x8013")
+                menu.add_ability(
+                    owner=i,
+                    equipment_type=0,
+                    ability_array=best_existing.abilities(),
+                    ability_index=0x8013,
+                    slot_count=best_existing.slot_count(),
+                    navigate_to_equip_menu=True,
+                    exit_out_of_current_weapon=False,
+                    close_menu=False,
+                    full_menu_close=False,
+                )
+            elif (
+                not 0x8013 in best_existing.abilities() and 
+                not 0x8012 in best_existing.abilities() and 
+                get_item_count(9) >= 20
+            ):
+                logger.debug("Adding 0x8012")
+                menu.add_ability(
+                    owner=i,
+                    equipment_type=0,
+                    ability_array=best_existing.abilities(),
+                    ability_index=0x8012,
+                    slot_count=best_existing.slot_count(),
+                    navigate_to_equip_menu=True,
+                    exit_out_of_current_weapon=False,
+                    close_menu=False,
+                    full_menu_close=False,
+                )
+            elif (
+                not 0x8011 in best_existing.abilities() and 
+                get_item_count(107) >= 10
+            ):
+                logger.debug("Adding 0x8011")
+                menu.add_ability(
+                    owner=i,
+                    equipment_type=0,
+                    ability_array=best_existing.abilities(),
+                    ability_index=0x8011,
+                    slot_count=best_existing.slot_count(),
+                    navigate_to_equip_menu=True,
+                    exit_out_of_current_weapon=False,
+                    close_menu=False,
+                    full_menu_close=False,
+                )
+            elif (
+                not 0x800F in best_existing.abilities() and 
+                get_item_count(111) >= 30
+            ):
+                logger.debug("Adding 0x800F")
+                menu.add_ability(
+                    owner=i,
+                    equipment_type=0,
+                    ability_array=best_existing.abilities(),
+                    ability_index=0x800F,
+                    slot_count=best_existing.slot_count(),
+                    navigate_to_equip_menu=True,
+                    exit_out_of_current_weapon=False,
+                    close_menu=False,
+                    full_menu_close=False,
+                )
+            elif (
+                not 0x800F in best_existing.abilities() and 
+                not 0x800E in best_existing.abilities() and 
+                get_item_count(110) >= 30
+            ):
+                logger.debug("Adding 0x800E")
+                menu.add_ability(
+                    owner=i,
+                    equipment_type=0,
+                    ability_array=best_existing.abilities(),
+                    ability_index=0x800E,
+                    slot_count=best_existing.slot_count(),
+                    navigate_to_equip_menu=True,
+                    exit_out_of_current_weapon=False,
+                    close_menu=False,
+                    full_menu_close=False,
+                )
+            else:
+                force_done = True
+
+            memory.equipment.refresh_equipment()
+            best_existing = memory.equipment.find_best_odap(i, allow_two_slot=allow_two_slot)
+
+        '''
+        if upgrade_array[i] is not None and memory.main.get_item_count(107) >= 10:
+            logger.debug(f"Upgrading for {memory.main.name_from_number(i)}: {best_existing.slot_count()} - {best_existing.abilities()}")
+            if not 0x8011 in best_existing.abilities():
+                menu.add_ability(
+                    owner=i,
+                    equipment_type=0,
+                    ability_array=best_existing.abilities(),
+                    ability_index=0x8011,
+                    slot_count=best_existing.slot_count(),
+                    navigate_to_equip_menu=True,
+                    exit_out_of_current_weapon=False,
+                    close_menu=False,
+                    full_menu_close=False,
+                )
+            game_vars.plat_triple_ap_update(i)
+            if i in [4,6]:
+                if memory.main.get_item_count(96) >= 1:
+                    if not 0x8001 in best_existing.abilities():
+                        menu.add_ability(
+                            owner=i,
+                            equipment_type=0,
+                            ability_array=best_existing.abilities(),
+                            ability_index=0x8001,
+                            slot_count=best_existing.slot_count(),
+                            navigate_to_equip_menu=True,
+                            exit_out_of_current_weapon=True,
+                            close_menu=True,
+                            full_menu_close=False,
+                        )
+            if memory.main.get_item_count(111) >= 30 and not 0x800F in best_existing.abilities():
+                    menu.add_ability(
+                        owner=i,
+                        equipment_type=0,
+                        ability_array=best_existing.abilities(),
+                        ability_index=0x800F,
+                        slot_count=best_existing.slot_count(),
+                        navigate_to_equip_menu=True,
+                        exit_out_of_current_weapon=True,
+                        close_menu=True,
+                        full_menu_close=False,
+                    )
+            elif memory.main.get_item_count(110) >= 30 and not 0x800E in best_existing.abilities():
+                    menu.add_ability(
+                        owner=i,
+                        equipment_type=0,
+                        ability_array=best_existing.abilities(),
+                        ability_index=0x800E,
+                        slot_count=best_existing.slot_count(),
+                        navigate_to_equip_menu=True,
+                        exit_out_of_current_weapon=True,
+                        close_menu=True,
+                        full_menu_close=False,
+                    )
+            memory.equipment.refresh_equipment()
+            logger.debug(f"Finished customizing for character {memory.main.name_from_number(i)}")
+            memory.main.wait_frames(90)
+        else:
+            logger.debug(f"No weapon identified for {memory.main.name_from_number(i)}: {best_existing.slot_count()} - {best_existing.abilities()}")
+            memory.main.wait_frames(90)
+        '''
+
+        while memory.main.heal_menu_open():
+            xbox.menu_a()
+            memory.main.wait_frames(1)
+        
+        if equip_all:
+            if not equipped_weapon_has_ability(char_num=i, ability_num=0x8011):
+                memory.main.back_to_main_menu()
+                menu.equip_weapon(character=i, ability=0x8011, full_menu_close=False)
+        else:
+            while memory.main.heal_menu_open():
+                memory.main.back_to_main_menu()
+                xbox.menu_a()
+                memory.main.wait_frames(1)
+    memory.main.close_menu()  # Exits the full menu
 
 
 def musk_steal_battle():
@@ -1128,28 +1428,39 @@ def battles_3():
     restock_downs()
     menu.tidus_slayer(od_pos=0)
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     
     touch_save()
-    arena_npc()
-    nemesis.arena_select.arena_menu_select(1)
-    nemesis.arena_select.start_fight(area_index=14, monster_index=2)
-    aeon_start()
-    battle.main.auto_life(target=0)
-    while not basic_attack(use_od=False):
-        logger.debug("Battle not completed successfully.")
-        restock_downs()
-        touch_save()
+    memory.main.update_formation(Tidus, Wakka, Rikku)
+    array1,array2,array3 = game_vars.arena_arrays()
+    while array2[2] != 1:
         arena_npc()
         nemesis.arena_select.arena_menu_select(1)
         nemesis.arena_select.start_fight(area_index=14, monster_index=2)
-        battle.main.auto_life(target=0)
-    game_vars.arena_success(array_num=1, index=2)
-    nemesis.arena_select.arena_menu_select(4)
-    restock_downs()
+        aeon_start()
+        if memory.main.battle_results() == 0:
+            battle.main.auto_life(target=0)
+            while not basic_attack(use_od=False):
+                logger.debug("Battle not completed successfully.")
+                restock_downs()
+                touch_save()
+                memory.main.update_formation(Tidus, Wakka, Rikku)
+        elif memory.main.battle_results() == 1:
+            nemesis.arena_select.arena_menu_select(4)
+            restock_downs()
+        if memory.main.battle_results() == 2:
+            game_vars.arena_success(array_num=1, index=2)
+            nemesis.arena_select.arena_menu_select(4)
+            restock_downs()
+        array1,array2,array3 = game_vars.arena_arrays()
+    
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -1166,7 +1477,9 @@ def battles_3():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     nemesis.arena_select.arena_menu_select(4)
     touch_save()
@@ -1185,7 +1498,9 @@ def battles_3():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
 
 
 def battles_4():
@@ -1206,11 +1521,15 @@ def battles_4():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-    check_yojimbo_possible()
+    update_stream()
+    engage_yojimbo_if_possible()
+    update_stream()
+
     touch_save()
     if Tidus.overdrive_percent() != 100:
         recharge_overdrives(check_weap=False)
-    check_yojimbo_possible()
+    engage_yojimbo_if_possible()
+    update_stream()
 
     arena_npc()
     nemesis.arena_select.arena_menu_select(1)
@@ -1224,7 +1543,10 @@ def battles_4():
         
         if Tidus.overdrive_percent() != 100:
             recharge_overdrives(check_weap=False)
-        check_yojimbo_possible()
+        update_stream()
+        engage_yojimbo_if_possible()
+        update_stream()
+
         arena_npc()
         nemesis.arena_select.arena_menu_select(1)
         nemesis.arena_select.start_fight(area_index=15, monster_index=6)
@@ -1233,17 +1555,6 @@ def battles_4():
     nemesis.arena_select.arena_menu_select(4)
     restock_downs()
 
-
-def item_dump():
-    if not memory.main.diag_skip_possible():
-        arena_npc()
-    nemesis.arena_select.arena_menu_select(2)
-    memory.main.wait_frames(90)
-    xbox.menu_right()
-    xbox.menu_b()
-    menu.sell_all()
-    while memory.main.menu_open():
-        xbox.tap_back()
 
 
 def quick_reset_logic():
@@ -1254,35 +1565,24 @@ def quick_reset_logic():
     game_vars.print_arena_status()
 
 
-def check_yojimbo_possible():
+def engage_yojimbo_if_possible():
     # update_stream()
-    if Yuna.overdrive_percent() != 100:
-        return False
-    if first_turn_action_occurs():
-        return False
-    if zanmato_gil_needed() > 260000:
+    if not zan_ready():
         return False
     if (
         memory.main.overdrive_state_2()[1] == 100
         and memory.main.get_gil_value() < 265000
     ):
-        item_dump()
+        nemesis.arena_select.item_dump()
     armor_check()
 
-    if (
-        memory.main.overdrive_state_2()[1] == 100
-        and memory.main.get_gil_value() >= 265000
-    ):
-        # Save game in preparation for the Yojimbo attempt
-        memory.main.wait_frames(20)
-        memory.main.update_formation(Tidus, Yuna, Rikku)
+    memory.main.wait_frames(20)
+    # memory.main.update_formation(Tidus, Yuna, Rikku)
 
-        # Now attempt to get Zanmato until successful, no re-saving.
-        while not battles_5(game_vars.yojimbo_get_index()):
-            quick_reset_logic()
-        return True
-    else:
-        return False
+    # Now attempt to get Zanmato until successful, no re-saving.
+    while not battles_5(game_vars.yojimbo_get_index()):
+        quick_reset_logic()
+    return True
 
 
 def shinryu_battle():
@@ -1290,34 +1590,27 @@ def shinryu_battle():
     rikku_first_turn = False
     rikku_drive_complete = False
     screen.await_turn()
-    while not memory.main.battle_wrap_up_active():
+    while memory.main.battle_active():
         if memory.main.turn_ready():
-            '''
-            if Rikku.is_turn():
-                if not rikku_first_turn:
-                    CurrentPlayer().defend()
-                elif rikku_drive_complete:
-                    battle.main._use_healing_item(item_id=9)
+            logger.debug(f"Shinryu Turn start: {CurrentPlayer()}")
+            if screen.faint_check() >= 2:
+                if 255 in get_active_battle_formation():
+                    battle.main.revive()
                 else:
-                    battle.main.rikku_full_od("shinryu")
-                    rikku_drive_complete = True
-            '''
-            if Tidus.is_turn():
-                '''
-                if (
-                    memory.main.who_goes_first_after_current_turn([0,20]) == 20
-                    and not memory.main.state_battle.main.auto_life(target=0)
-                ):
-                    battle.main.auto_life(target=0)
-                '''
-                if screen.faint_check() >= 2:
                     battle.main.revive(item_num=7)
-                elif memory.main.get_overdrive_battle(0) == 100:
+            elif Tidus.is_turn():
+                if memory.main.get_overdrive_battle(0) == 100:
                     Tidus.overdrive()
                 else:
                     CurrentPlayer().attack()
+            elif screen.faint_check() == 1 and not 255 in get_active_battle_formation():
+                battle.main.revive()
+            elif game_vars.platinum():
+                CurrentPlayer().attack()
             else:
                 CurrentPlayer().defend()
+        else:
+            logger.debug(f"Shinryu waiting player turn: {memory.main.battle_active()}")
 
     # After battle stuff
     while not memory.main.menu_open():
@@ -1406,13 +1699,10 @@ def battles_5(completion_version: int):
             yojimbo_success = True
 
     elif completion_version == 11:
-        if game_vars.arena_arrays()[1][4] != 1:
-            nemesis.arena_select.start_fight(area_index=14, monster_index=4)
-            if yojimbo_battle():
-                game_vars.arena_success(array_num=1, index=4)
-                yojimbo_success = True
-        else:
-            return True
+        nemesis.arena_select.start_fight(area_index=14, monster_index=4)
+        if yojimbo_battle():
+            game_vars.arena_success(array_num=1, index=4)
+            yojimbo_success = True
 
     elif completion_version == 99:  # Nemesis
         nemesis.arena_select.start_fight(area_index=15, monster_index=7)
@@ -1429,6 +1719,13 @@ def battles_5(completion_version: int):
             restock_downs()
         return True
     else:
+        logger.warning(f"No battle to complete?! {completion_version}")
+        xbox.menu_a()
+        xbox.menu_a()
+        xbox.menu_a()
+        xbox.menu_a()
+        xbox.menu_a()
+        xbox.menu_a()
         nemesis.arena_select.arena_menu_select(4)
         return False
 
@@ -1444,7 +1741,7 @@ def recharge_overdrives(align_zan:bool=False, check_weap = True):
         if Yuna.overdrive_percent() != 100:
             logger.debug("Yuna is not charged. Recharging with tonberry.")
             write_big_text("Overdrive recharge logic")
-            if check_weap and memory.main.equipped_weapon_has_ability(char_num=1, ability_num=0x8011):
+            if check_weap and equipped_weapon_has_ability(char_num=1, ability_num=0x8011):
                 menu.equip_weapon(character=1)  # Sets back to default (I think)
                 yuna_weap = True
             arena_npc()
@@ -1493,7 +1790,7 @@ def recharge_overdrives(align_zan:bool=False, check_weap = True):
             restock_downs()
             arena_npc()
             nemesis.arena_select.arena_menu_select(1)
-            nemesis.arena_select.start_fight(area_index=1, monster_index=1)
+            nemesis.arena_select.start_fight(area_index=1, monster_index=0)
             screen.await_turn()
             # summon_complete = not game_vars.yojimbo_unlocked()
             summon_complete = False
@@ -1505,17 +1802,17 @@ def recharge_overdrives(align_zan:bool=False, check_weap = True):
                     elif not Yuna.active():
                         battle.main.buddy_swap(Yuna)
                         battle.main.aeon_summon(6)
-                        summon_complete=True
                     elif Yuna.is_turn():
                         if not summon_complete:
                             battle.main.aeon_summon(6)
-                            summon_complete=True
                         else:
                             CurrentPlayer().flee()
-                            logger.debug("recharge_overdrives complete (A)")
+                            memory.main.wait_frames(9)
+                            logger.debug("recharge_overdrives complete (C)")
                     elif summon_complete:
                         CurrentPlayer().flee()
-                        logger.debug("recharge_overdrives complete (B)")
+                        memory.main.wait_frames(9)
+                        logger.debug("recharge_overdrives complete (D)")
                     else:
                         CurrentPlayer().defend()
             while memory.main.battle_wrap_up_active():
@@ -1607,6 +1904,8 @@ def nemesis_battle():
     memory.main.update_formation(Tidus, Yuna, Rikku)
     touch_save()
     logger.debug("Yojimbo battle START!!!  (Anime music here)")
+    if not zan_ready():
+        recharge_overdrives(align_zan=True)
     battles_5(completion_version=99)
     logger.debug("Yojimbo battle end!")
     # while not battles_5(completion_version=99):
@@ -1617,10 +1916,14 @@ def nemesis_battle():
         pass
     while not pathing.set_movement([-2, -2]):
         pass
-    if game_vars.platinum():
-        menu.equip_weapon(character=1, ability=0x8011, full_menu_close=True)  # OD to AP
-    else:
-        return_to_airship()
+    # if game_vars.platinum():
+    #     menu.equip_weapon(character=1, ability=0x8011, full_menu_close=True)  # OD to AP
+    # else:
+    return_to_airship()
+
+    
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
     
     write_big_text("")
 
@@ -1633,12 +1936,89 @@ def return_to_sin():
     memory.main.wait_frames(2)
 
 def armor_check():
-    if not memory.main.equipped_armor_has_ability(char_num=0, ability_num=0x8056):
+    if not memory.equipment.equipped_armor_has_ability(char_num=0, ability_num=0x8056):
         # Auto-haste for Tidus
         menu.equip_armor(character=1, ability=0x8056, full_menu_close=False)
-    if not memory.main.equipped_armor_has_ability(char_num=1, ability_num=0x800A):
+    if not memory.equipment.equipped_armor_has_ability(char_num=1, ability_num=0x800A):
         # Auto-phoenix for Yuna
         menu.equip_armor(character=1, ability=0x800A, full_menu_close=False)
-    if not memory.main.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
+    if not memory.equipment.equipped_armor_has_ability(char_num=4, ability_num=0x800A):
         # Auto-phoenix for Wakka
         menu.equip_armor(character=4, ability=0x800A)
+
+
+def report_odap_weaps():
+    current_str = str(current_big_text())
+    if "Grid Sphere check:" in current_str:
+        current_text = "Current ODAP Weapon values:\n"
+    elif "Current ODAP Weapon values:" in current_str:
+        return
+    else:
+        current_text = current_str + "\n\nCurrent ODAP Weapon values:\n"
+    for i in range(0, 7):
+        odap_weap = memory.equipment.find_best_odap(i)
+        value = get_weapon_value_handle(odap_weap)
+        char_name = memory.main.name_from_number(i)
+        if i == 0:
+            str_comrade = "Stoic"
+        else:
+            str_comrade = "Comrade" if bool(od_mode_unlocks(i)[2]) else "Stoic"
+        current_text += f"{char_name}: {value} | {str_comrade}\n"
+    write_big_text(current_text)
+
+def get_weapon_value_handle(weapon):
+    try:
+        abilities = weapon.abilities()
+        if not 0x8011 in abilities:
+            # No OD > AP, no value.
+            return 0
+        value = 1
+        if 0x8013 in abilities:
+            # Triple_AP
+            value += 3
+        elif 0x8012 in abilities:
+            # Double_AP
+            value += 2
+        if 0x800F in abilities:
+            # Triple_OD
+            value += 3
+        elif 0x800E in abilities:
+            # Double_OD
+            value += 2
+        return value
+    except:
+        return -1
+    
+
+def get_weapon_value(char:int):
+    try:
+        if not equipped_weapon_has_ability(
+            char_num=char, ability_num=0x8011
+        ):
+            # No OD > AP, no value.
+            return 0
+
+        value = 1
+        if equipped_weapon_has_ability(
+            char_num=char, ability_num=0x8013
+        ):
+            # Triple_AP
+            value += 3
+        elif equipped_weapon_has_ability(
+            char_num=char, ability_num=0x8012
+        ):
+            # Double_AP
+            value += 2
+        if equipped_weapon_has_ability(
+            char_num=char, ability_num=0x800F
+        ):
+            # Triple_OD
+            value += 3
+        elif equipped_weapon_has_ability(
+            char_num=char, ability_num=0x800E
+        ):
+            # Double_OD
+            value += 2
+        return value
+    except:
+        return -1

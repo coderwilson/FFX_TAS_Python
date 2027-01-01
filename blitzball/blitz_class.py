@@ -29,6 +29,7 @@ class BlitzGameState:
         self.controlling_player_index = 1
         self.current_stage = self.IDLE
         self.last_stage = 0
+        self.win_by = 2
         
         # UI/Score Snapshot
         self.menu_num = 0
@@ -40,7 +41,7 @@ class BlitzGameState:
         self.overtime = False
 
         # Debug mode - none, stage, flags
-        self.debug_mode = "stage"
+        self.debug_mode = "none"
 
     def update(self, timed:bool=False):
         """The 'Pulse' of the AI. Run this once at the start of every loop."""
@@ -195,6 +196,8 @@ class BlitzGameState:
         if self.own_score > self.opp_score and self.story_progress < 700:
             return self.DEFEND_HOLD_LEAD
         elif self.own_score <= self.opp_score - 2 and self.story_progress < 700:
+            return self.DEFENSIVE_HOLD
+        elif self.win_by >= self.own_score - self.opp_score:
             return self.DEFENSIVE_HOLD
         elif idx == 0:  # Tidus
             if self.game_clock > t_time:

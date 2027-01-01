@@ -13,6 +13,7 @@ import memory
 import pathing
 import vars
 import xbox
+from json_ai_files.write_seed import write_big_text
 
 FFXC = xbox.controller_handle()
 
@@ -71,7 +72,7 @@ def approach_save_sphere():
     target_actor = nearest_save_actor()
     target_coords = memory.main.get_actor_coords(target_actor)
     target_details = get_save_sphere_settings(target_actor)
-    logger.debug(f"Approaching actor: {target_actor}")
+    logger.debug(f"Approaching actor: {target_actor}, distance {distance(target_actor)}")
 
     # Time-out logic
     start_timer = datetime.datetime.now()
@@ -81,6 +82,10 @@ def approach_save_sphere():
     else:
         logger.debug("10 second time-out logic.")
         logger.debug("The run is NOT SOFT LOCKED")
+        memory.main.set_game_speed(0)
+        if memory.main.diag_progress_flag() == target_details[2]:
+            memory.main.reset_diag()
+        logger.debug(f"Flag {memory.main.diag_progress_flag()} | Tar {target_details[2]} | rdy {memory.main.diag_skip_possible()}")
         while not (
             memory.main.diag_progress_flag() == target_details[2]
             and memory.main.diag_skip_possible()
@@ -95,16 +100,17 @@ def approach_save_sphere():
                     xbox.tap_a()
                     xbox.tap_a()
                     xbox.menu_b()
+                memory.main.preferred_game_speed()
                 return False
 
             # Touch sphere logic
             if memory.main.user_control():
-                pathing.set_movement([target_coords[0], target_coords[1]])
-                if distance(save_index=target_actor) < 20:
-                    xbox.tap_b()
-                    #memory.main.wait_frames(3)  # To avoid overzealous touching.
-                    if memory.main.user_control():
-                        memory.main.wait_frames(1)
+                logger.manip("Approach_actor function")
+                pathing.approach_actor_by_id(
+                    actor_id=20481,
+                    timeout=10,
+                    timeout_action='return'
+                )
             else:
                 FFXC.set_neutral()
                 if memory.main.get_map() == 347:
@@ -123,11 +129,15 @@ def approach_save_sphere():
                         actor=target_actor,
                     )
                     while not memory.main.user_control():
+                        logger.debug("Mark 1 - back button")
                         xbox.tap_a()
                     memory.main.wait_frames(2)
                     memory.main.clear_save_menu_cursor()
                     memory.main.clear_save_menu_cursor_2()
                     target_details = get_save_sphere_settings(target_actor)
+                # elif memory.main.battle_active():
+                #     battle.main.flee_all()
+                #     return False
                 else:
                     FFXC.set_neutral()
                     if memory.main.battle_active():
@@ -145,7 +155,9 @@ def approach_save_sphere():
                             and memory.main.diag_skip_possible()
                         ):
                             xbox.tap_b()  # Causes over-zealous touching.
-    logger.debug(f"Approach complete.")
+        logger.debug(f"Flag {memory.main.diag_progress_flag()} | Tar {target_details[2]} | rdy {memory.main.diag_skip_possible()}")
+    logger.debug(f"Approach complete. Flag {memory.main.diag_progress_flag()} | Tar {target_details[2]} | rdy {memory.main.diag_skip_possible()}")
+    memory.main.preferred_game_speed()
     FFXC.set_neutral()
     return True
 
@@ -165,22 +177,20 @@ def touch_and_go():
         logger.debug("Now touching save sphere.")
         disengage_save_sphere()
 
-
-def touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int = 999):
-    # if game_vars.platinum():
-    #     game_mode = "Platinum"
-    #     return  # Platinum runs don't save properly for some reason.
-    if game_vars.nemesis() and save_num != 199:
-        save_num += 100
-        game_mode = "Nemesis"
-    elif game_vars.story_mode() and save_num != 199:
+def adjusted_save_num(save_num):
+    game_mode = "Speed"
+    if game_vars.platinum() and save_num <= 25:
+        save_num += 75
+        game_mode = "Platinum"
+    elif game_vars.nemesis() and save_num <= 25:
         save_num += 50
+        game_mode = "Nemesis"
+    elif game_vars.story_mode() and save_num <= 25:
+        save_num += 25
         game_mode = "Story"
-    else:
-        game_mode = "Speed"
-    if save_num >= 200:
-        logger.debug(f"Cannot save number {save_num} out of bounds error")
-        save_num = 999
+    return save_num, game_mode
+
+def save_num_pos(save_num):
     save_pos = 999
     if save_num != 999:
         save_files = load_game.get_saved_files()
@@ -196,6 +206,26 @@ def touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int
                 save_pos = x
         if auto_save > save_pos:
             save_pos += 1
+    return save_pos
+
+def maybe_touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int = 999):
+    adj_save_num, _ = adjusted_save_num(save_num)
+    if save_num_pos(adj_save_num) in [0, 999]:
+        logger.info("Save file does not yet exist. Making new.")
+        touch_and_save(
+            save_num=save_num, game_state=game_state, step_count=step_count
+        )
+    else:
+        logger.info("Save file exists, no need to overwrite.")
+
+
+def touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int = 999):
+    write_big_text(f"Creating save\nState: {game_state}\nStep: {step_count}")
+    adj_save_num, game_mode = adjusted_save_num(save_num)
+    if adj_save_num >= 200:
+        logger.debug(f"Cannot save number {adj_save_num} out of bounds error")
+        adj_save_num = 999
+    save_pos = save_num_pos(adj_save_num)
     if approach_save_sphere():
         memory.main.wait_frames(2)
         while not memory.main.save_menu_open():
@@ -215,7 +245,7 @@ def touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int
                     xbox.tap_up()
                 memory.main.wait_frames(1)
         xbox.tap_b()
-        logger.debug(f"===={save_num}====")
+        logger.debug(f"===={adj_save_num}====")
         memory.main.wait_frames(2)
         while memory.main.save_conf_cursor() != 1:
             xbox.tap_left()
@@ -228,26 +258,26 @@ def touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int
             memory.main.wait_frames(9)
             FFXC.set_neutral()
 
-        logger.debug(f"==== Save num {save_num}====")
+        logger.debug(f"==== Save num {adj_save_num}====")
         logger.debug(f"==== Save pos {save_pos}====")
-        if save_num != 999 and save_pos == 999:
+        if adj_save_num != 999 and save_pos == 999:
             save_files = load_game.get_saved_files()
             logger.debug(
-                f"File was expected as save number {save_num} "
+                f"File was expected as save number {adj_save_num} "
                 + "but could not find this file."
             )
             logger.debug(f"Actual save file: {save_files[0]}")
             file_orig = game_vars.game_save_path() + save_files[0]
             logger.debug(file_orig)
-            file_dest = game_vars.game_save_path() + "ffx_" + str(save_num).zfill(3)
+            file_dest = game_vars.game_save_path() + "ffx_" + str(adj_save_num).zfill(3)
             logger.debug(file_dest)
 
             shutil.move(src=file_orig, dst=file_dest)
         else:
-            logger.debug(f"File number {save_num} was found.")
+            logger.debug(f"File number {adj_save_num} was found.")
 
         # Finally, register save in json.
-        if save_num not in [199, 999]:
+        if adj_save_num not in [199, 999]:
             # 199 is used for Arena battles. Reserved.
             # 999 means any unused save. No special save for this.
             if game_state == "tbd" or step_count == 999:
@@ -260,7 +290,7 @@ def touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int
 
             # game_state already a string
             step_count_val = str(step_count)
-            save_num_value = str(save_num)
+            save_num_value = str(adj_save_num)
             blitz_win_value = str(game_vars.get_blitz_win())
             end_game_version_val = str(game_vars.end_game_version())
             nea_zone = str(game_vars.get_nea_zone())
@@ -285,6 +315,7 @@ def touch_and_save(save_num: int = 999, game_state: str = "tbd", step_count: int
             results = merge(results, new_val)
             with open(filepath, "w") as fp:
                 json.dump(results, fp, indent=4)
+    write_big_text("")
 
 
 def get_save_sphere_settings(actor_index: int):

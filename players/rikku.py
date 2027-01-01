@@ -1,6 +1,7 @@
 import logging
 
 import memory.main
+from memory.main import get_item_count
 import vars
 import xbox
 from players.base import Player
@@ -32,6 +33,56 @@ def omnis_items():
     return [item1, item2]
 
 
+def plat_end_items():
+    if get_item_count(110) >= 2:
+        # Double Underdog Secret
+        return 110,110
+
+    if get_item_count(44) >= 1:
+        # Supreme Gem
+        if get_item_count(42) >= 1:
+            # Shining Gem
+            return 44,42
+        if get_item_count(68) >= 1:
+            # Mana Tonic
+            return 44,68
+        if get_item_count(65) >= 1:
+            # Mana Tablet
+            return 44,65
+
+    if get_item_count(43) >= 1:
+        # Blessed Gem
+        if get_item_count(68) >= 1:
+            # Mana Tonic
+            return 43,68
+        if get_item_count(65) >= 1:
+            # Mana Tablet
+            return 43,65
+        
+    if get_item_count(53) >= 1:
+        pair_array = [
+            25, 28, 31, 34, 42, 43, 44, 52, 74, 111,
+            75, 76, 77, 78, 79, 80, 81, 82, 83, 84,
+            85, 86, 87, 88, 89, 90, 91, 92, 93, 94,
+            95, 96, 97, 98, 99, 106, 107, 108, 109, 110
+        ]
+        for i in range(len(pair_array)):
+            if get_item_count(pair_array[i]) >= 1:
+                return 53,pair_array[i]
+
+    backup = 999
+    for i in range(23,54):
+        if get_item_count(i) >= 1:
+            if backup == 999:
+                backup = i
+            else:
+                return backup,i
+
+    # This can only occur if we run out of useable/offensive items.
+    return None, None
+
+
+
 class RikkuImp(Player):
     def __init__(self):
         super().__init__("Rikku", 6, [0, 20, 1])
@@ -39,7 +90,6 @@ class RikkuImp(Player):
     def rikku_od_items(self, slot):
         self._navigate_to_position(slot, battle_cursor=memory.main.rikku_od_cursor_1)
 
-    # TODO: Replace rikku_full_od(battle) from battle.main
     def overdrive(self, battle):
         # First, determine which items we are using
         if battle == "tutorial":
@@ -92,6 +142,11 @@ class RikkuImp(Player):
             item2 = memory.main.get_item_slot(85)
             logger.debug(f"HP Sphere in slot: {item2}")
         elif battle == "bfa":  # Unused
+            item1 = memory.main.get_item_slot(35)
+            logger.debug(f"Grenade in slot: {item1}")
+            item2 = memory.main.get_item_slot(85)
+            logger.debug(f"HP Sphere in slot: {item2}")
+        elif battle == "plat_end":  # Unused
             item1 = memory.main.get_item_slot(35)
             logger.debug(f"Grenade in slot: {item1}")
             item2 = memory.main.get_item_slot(85)

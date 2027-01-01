@@ -5,6 +5,7 @@ import battle.boss
 import logs
 import memory.get
 import memory.main
+import memory.equipment
 import menu
 import pathing
 import rng_track
@@ -201,7 +202,7 @@ def arrival():
                     fortune_slot = memory.main.get_item_slot(74)
                     new_count = memory.main.get_item_count_slot(fortune_slot) if fortune_slot != 255 else 0
                     logger.debug(f"{fortune_slot} : {new_count} : {fortune_count}")
-                memory.main.click_to_control()
+                memory.main.click_to_control_3()
                 checkpoint += 1
             elif pathing.set_movement(ZanarkandOutdoors.execute(checkpoint)):
                 checkpoint += 1
@@ -291,13 +292,13 @@ def dome_interior():
                 friend_slot = memory.main.get_item_slot(97)
                 if friend_slot == 255:
                     friend_count = 0
-                    pathing.approach_coords([8, 90],click_through=True)
+                    pathing.approach_coords([8, 90],click_through=True, ignore_bonk=True)
                 else:
                     if memory.main.get_item_count_slot(friend_slot) > friend_count:
                         checkpoint += 1
                         memory.main.click_to_control_3()
                     else:
-                        pathing.approach_coords([8, 90],click_through=True)
+                        pathing.approach_coords([8, 90],click_through=True, ignore_bonk=True)
             elif checkpoint == 20 and re_equip_ne:
                 checkpoint = 18
             elif checkpoint == 23 and game_vars.get_skip_zan_luck():
@@ -306,14 +307,14 @@ def dome_interior():
                 luck_slot = memory.main.get_item_slot(94)
                 if luck_slot == 255:
                     luck_count = 0
-                    pathing.approach_coords([26,-83],click_through=True)
+                    pathing.approach_coords([26,-83],click_through=True, ignore_bonk=True)
                 else:
                     if memory.main.get_item_count_slot(luck_slot) > luck_count:
                         checkpoint += 1
                         logger.debug(f"Updating Checkpoint {checkpoint}")
                         memory.main.click_to_control_3()
                     else:
-                        pathing.approach_coords([26,-83],click_through=True)
+                        pathing.approach_coords([26,-83],click_through=True, ignore_bonk=True)
             elif checkpoint == 29:  # Save sphere
                 save_sphere.touch_and_go()
                 checkpoint += 1
@@ -386,12 +387,23 @@ def dome_interior():
 
 def trials():
     checkpoint = 0
+    
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+    logger.warning(f"Game speed check: {game_speed}")
+
     while checkpoint < 89:
         checkpoint = trials_0(checkpoint)
         checkpoint = trials_1(checkpoint)
         checkpoint = trials_2(checkpoint)
         checkpoint = trials_3(checkpoint)
         checkpoint = trials_4(checkpoint)
+
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
+    logger.warning(f"Game speed check: {game_speed}")
+
 
 
 def trials_0(checkpoint):
@@ -401,7 +413,7 @@ def trials_0(checkpoint):
         if memory.main.user_control():
             if checkpoint == 8:
                 logger.debug("Approaching pedestal")
-                pathing.approach_coords([68,25], click_through=True)  # Push the pedestal
+                pathing.approach_coords([68,25], click_through=True, ignore_bonk=True)  # Push the pedestal
                 logger.debug("Pedestal complete - moving to next room.")
                 
                 # NEW: Define a target with tolerance to ensure we are in the new room
@@ -416,7 +428,7 @@ def trials_0(checkpoint):
 
                     # 2. Only issue movement if we aren't at 0,0 and have control
                     if x != 0 and memory.main.user_control():
-                        pathing.set_movement([80,60])  # Room to room
+                        pathing.set_movement([80,60], ignore_bonk=True)  # Room to room
                         
                 logger.debug("Next room confirmed.")
                 checkpoint += 1
@@ -436,13 +448,13 @@ def trials_1(checkpoint):
                 memory.main.click_to_event()
                 FFXC.set_neutral()
                 xbox.skip_dialog(0.5)
-                memory.main.click_to_control()
+                memory.main.click_to_control_3()
                 checkpoint += 1
             elif checkpoint == 26:
-                pathing.approach_coords([68,-1],click_through=True)  # Place red sphere
+                pathing.approach_coords([68,-1],click_through=True, ignore_bonk=True)  # Place red sphere
                 checkpoint += 1
             elif checkpoint == 28:
-                pathing.approach_coords([68,-24],click_through=True)  # Push second pedestol
+                pathing.approach_coords([68,-24],click_through=True, ignore_bonk=True)  # Push second pedestol
                 checkpoint += 1
             elif checkpoint == 30:
                 FFXC.set_movement(0, 1)
@@ -518,6 +530,8 @@ def trials_3(checkpoint):
 
 def trials_4(checkpoint):
     memory.main.await_control()
+    
+    memory.main.set_game_speed(0)
 
     while checkpoint < 89:
         if memory.main.user_control():
@@ -544,6 +558,7 @@ def trials_4(checkpoint):
             if memory.main.diag_skip_possible():
                 xbox.tap_confirm()
     FFXC.set_neutral()
+    memory.main.preferred_game_speed()
     return checkpoint
 
 
@@ -580,13 +595,14 @@ def sanctuary_keeper():
 def yunalesca_prep():
     ver = game_vars.end_game_version()
     logger.info("Start section - Prep/Grid before Yunalesca")
-    #while not pathing.set_movement([-2, -179]):
+    under_levelled = False
+    #while not pathing.set_movement([-2, -179], ignore_bonk=True):
     #    if memory.main.diag_skip_possible() and not game_vars.story_mode():
     #        xbox.tap_confirm()
 
     if ver == 4:
         logger.info("Final pattern for four return spheres off of the B&Y fight")
-        menu.sk_return_2()
+        under_levelled = menu.sk_return_2()
         memory.main.close_menu()
     else:
         logger.info("No further sphere gridding needed at this time.")
@@ -597,6 +613,7 @@ def yunalesca_prep():
     if game_vars.god_mode():
         rng_track.force_equip(equip_type = 0, character = 3)
         rng_track.force_drop()
+    return under_levelled
 
 def yunalesca():
     checkpoint = 0
@@ -655,7 +672,7 @@ def yunalesca():
 
 
 def confirm_zombie() -> int:
-    equip_handles = memory.main.all_equipment()
+    equip_handles = memory.equipment.all_equipment()
     while len(equip_handles) > 0:
         current_handle = equip_handles.pop(0)
         if current_handle.has_ability(0x8032):
@@ -663,9 +680,11 @@ def confirm_zombie() -> int:
     return 255
 
 
-def post_yunalesca(checkpoint=0):
+def post_yunalesca(checkpoint=0,under_levelled_sk:bool=False):
     logger.info("Heading back outside.")
     FFXC.set_neutral()
+    if under_levelled_sk:
+        menu.sk_under_recover()
     if game_vars.nemesis() or game_vars.platinum():
         menu.equip_weapon(character=0, ability=0x807A, full_menu_close=True)
 

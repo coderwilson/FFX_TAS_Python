@@ -176,6 +176,7 @@ def force_battle():
 
 
 def skip_prep():
+    memory.main.set_game_speed(0)
     if memory.main.get_map() == 92 or memory.main.get_coords()[0] < -120:
         # CSR logic
         if loop_back():
@@ -272,6 +273,7 @@ def attempt_skip():
             memory.main.update_formation(Tidus, Wakka, Auron)
         logger.info("First barrier passed.")
         attempt += 1
+        max_time = time.time() + 80  # Resets to a new target time for second attempt.
         
         while not part_2_done:
             # Time-related items and infinite loop protection
@@ -322,6 +324,9 @@ def attempt_skip():
                 if not movements(target, stutter=True, buffer=0.5):
                     if memory.main.game_over():
                         return False
+                    else:
+                        memory.main.force_map_load()
+                        memory.main.await_control()
                 else:
                     wait_frames(15)
                     FFXC.set_movement(-1, -1)
@@ -396,6 +401,7 @@ def attempt_skip():
             '''
 
         FFXC.set_neutral()
+        memory.main.preferred_game_speed()
         new_position = memory.main.get_coords()
         travel_distance += p2p_distance(last_position,new_position)
         logger.debug(f"End of section. Distance travelled: {round(travel_distance,2)}")

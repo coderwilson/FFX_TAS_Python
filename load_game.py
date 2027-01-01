@@ -7,6 +7,7 @@ from pathlib import Path
 import airship_pathing
 import area.dream_zan
 import memory.main
+import memory.equipment
 import pathing
 import reset
 import screen
@@ -82,11 +83,12 @@ def load_into_game(gamestate: str, step_counter: str):
             load_into_game_old(gamestate=gamestate, step_counter=step_counter)
             return
         
-        if gamestate == "Nem_Farm":
-            game_vars.nemesis_set(True)
-        
-        if game_vars.nemesis() or game_vars.platinum():
+        if game_vars.nemesis():
             game_mode = "Nemesis"
+            game_vars.nemesis_set(True)
+        elif game_vars.platinum():
+            game_mode = "Platinum"
+            # game_vars.plat_set_skip_blitzball()
         elif game_vars.story_mode():
             game_mode = "Story"
         else:
@@ -149,12 +151,17 @@ def load_into_game(gamestate: str, step_counter: str):
                 logger.debug("No Special movement needed")
             if mrr_skip is True:
                 game_vars.mrr_skip_set(True)
-            memory.main.check_nea_armor()
+            memory.equipment.check_nea_armor()
 
             logger.debug(f"Blitz Win {game_vars.get_blitz_win()}")
             logger.debug(f"End game version {game_vars.end_game_version()}")
             logger.debug(f"NEA zone {game_vars.get_nea_zone()}")
             logger.debug(f"Nemesis checkpoint {game_vars.nem_checkpoint_ap()}")
+        if game_vars.platinum():
+            # game_vars.set_booster_speed(2)
+            # memory.main.preferred_game_speed()
+            pass
+        logger.info(gamestate)
 
     except Exception as err_msg:
         logger.debug(f"Error message: {err_msg}")
@@ -249,9 +256,14 @@ def load_save_num(number):
         # So that we don't evaluate battle as complete after loading.
         if not memory.main.battle_active():
             memory.main.reset_battle_end()
+        memory.main.game_over_reset()
     else:
         logger.error("That save file does not exist. Quitting program.")
         exit()
+
+    if game_vars.platinum():
+        # game_vars.set_booster_speed(2)
+        memory.main.preferred_game_speed()
 
 
 def game_over_reload_autosave():

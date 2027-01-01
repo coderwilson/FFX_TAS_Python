@@ -5,6 +5,7 @@ from tqdm.contrib.logging import logging_redirect_tqdm
 
 import memory.main
 from memory.main import equip_sell_row
+import memory.equipment
 import menu_grid
 import vars
 import xbox
@@ -136,6 +137,8 @@ def auto_sort_equipment(manual="n"):
         memory.main.close_menu()
     else:
         memory.main.close_menu()
+    
+    memory.equipment.refresh_equipment()
 
 
 def short_aeons():
@@ -597,18 +600,8 @@ def battle_site_oaka_2():
         #logger.debug("Returning for test mode.")
         #quit()
         #exit()
-        sell_all(tstrike=False, gil_need=10890)
+        sell_all(protect_tstrike=True, gil_need=10890)
         logger.warning("Sell complete")
-        #all_equipment = memory.main.all_equipment()
-        #other_slots = [
-        #    i
-        #    for i, handle in enumerate(all_equipment)
-        #    if (i > 5 and handle.equip_status == 255 and not handle.is_brotherhood())
-        #]
-        #for cur in other_slots:
-        #    sell_weapon(cur)
-        #    if memory.main.get_gil_value() >= 10890:
-        #        break
     buy_weapon(2, equip=True)
     memory.main.close_menu()
 
@@ -997,7 +990,10 @@ def mac_temple():
         menu_grid.sel_sphere("power", "none")
         menu_grid.use_and_move()
     
-    if game_vars.nemesis() or game_vars.platinum():
+    if (
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    ):
         menu_grid.coords_movement([390,-1156])
         #grid_up()
         #grid_left()
@@ -1021,7 +1017,10 @@ def mac_temple():
     menu_grid.use_and_use_again()
     menu_grid.sel_sphere("power", "none")
     menu_grid.use_and_move()
-    if game_vars.nemesis() or game_vars.platinum():
+    if (
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    ):
         menu_grid.coords_movement([550,-996])
         #grid_right()
         #grid_down()
@@ -1046,7 +1045,10 @@ def mac_temple():
             menu_grid.coords_movement([462,-996])  # Evasion node
     menu_grid.move_and_use()
     menu_grid.sel_sphere("power", "none")
-    if game_vars.nemesis() or game_vars.platinum():
+    if (
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    ):
         menu_grid.use_and_use_again()
         menu_grid.sel_sphere("strength", "none")
         menu_grid.use_and_use_again()
@@ -1087,7 +1089,10 @@ def after_seymour():
     menu_grid.sel_sphere("power", "none")
     menu_grid.use_and_use_again()
     menu_grid.sel_sphere("power", "none")
-    if game_vars.nemesis() or game_vars.platinum():
+    if (
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    ):
         menu_grid.use_and_use_again()
         menu_grid.sel_sphere("mp", "none")
         menu_grid.use_and_use_again()
@@ -1098,7 +1103,10 @@ def after_seymour():
     #grid_up()
     menu_grid.move_and_use()
     menu_grid.sel_sphere("speed", "none")
-    if game_vars.nemesis() or game_vars.platinum():
+    if (
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    ):
         menu_grid.use_and_use_again()
         menu_grid.sel_sphere("mp", "none")
         menu_grid.use_and_use_again()
@@ -1219,103 +1227,151 @@ def sort_items(full_menu_close=True):
     else:
         memory.main.back_to_main_menu()
 
-def equip_celestial(character):
+def equip_celestial(character):    
     equip_weapon(character=character, special="celestial")
 
+def equip_best_weapon(character, weap_type:str='odap', full_menu_close=True):
+    logger.debug(f"Equipping 'Best' Weapon: {weap_type}")
+    chosen_weapon = None
 
-def equip_weapon(*, character, ability=None, ability_list=None, full_menu_close=True, special="none"):
-    logger.debug(f"Equipping Weapon with ability {ability}")
-    memory.main.await_control()
+    if weap_type == 'celestial':
+        return equip_celestial()
+    elif weap_type == 'odap':
+        chosen_weapon = memory.equipment.find_best_odap(character)
+    elif weap_type == 'capture':
+        chosen_weapon = memory.equipment.find_best_capture(character)
 
-    weapon_handles = memory.main.weapon_array_character(character)
-    #logger.debug(len(weapon_handles))
-    for i in range(len(weapon_handles)):
-        logger.debug(weapon_handles[i].abilities())
-    weapon_num = 255
+    if chosen_weapon is None:
+        print("No best weapon found.")
+        return None
+    if chosen_weapon.is_equipped():
+        print("Best weapon is already equipped. No action taken.")
+        return None
+    return equip_weapon(
+        character=character, 
+        ability_list=chosen_weapon.abilities(), 
+        full_menu_close=full_menu_close
+    )
 
-    if ability_list is not None:
-        abilityarray = ability_list
-    else:
-        abilityarray = []
-        if not ability:
-            abilityarray = []
-        elif isinstance(ability, int):
-            abilityarray = [ability]
-        elif isinstance(ability, list):
-            abilityarray = ability
 
-    for index, current_weapon in enumerate(weapon_handles):
-        if special == "brotherhood":
-            if current_weapon.is_brotherhood():
-                weapon_num = index
-                break
-        elif special == "celestial":
-            if current_weapon.is_celestial():
-                weapon_num = index
-                break
-        elif special == "brotherhoodearly":
-            if (
-                current_weapon.abilities() == [0x8063, 255, 255, 255]
-                and current_weapon.slot_count() == 4
-            ):
-                weapon_num = index
-                break
-        elif not abilityarray and current_weapon.abilities() == [255, 255, 255, 255]:
-            weapon_num = index
-            break
-        elif all(
-            current_weapon.has_ability(cur_ability) for cur_ability in abilityarray
-        ):
-            weapon_num = index
-            break
-    logger.debug(f"Weapon is in slot {weapon_num}")
-    if weapon_num == 255:
-        if full_menu_close:
-            memory.main.close_menu()
-        else:
-            memory.main.back_to_main_menu()
-        return False  # Item is no in inventory.
+# def equip_weapon(*, character, ability=None, ability_list=None, full_menu_close=True, special="none"):
+#     memory.equipment.refresh_equipment()
+#     logger.debug(f"Equipping Weapon with ability {ability}")
+#     memory.main.await_control()
 
-    if memory.main.menu_number() != 26:
-        if not memory.main.menu_open():
-            memory.main.open_menu()
-        while memory.main.get_menu_cursor_pos() != 4:
-            memory.main.menu_direction(memory.main.get_menu_cursor_pos(), 4, 11)
-        while memory.main.menu_number() == 5:
-            xbox.menu_b()
-        while not memory.main.menu_number() == 7:
-            xbox.menu_b()
+#     weapon_handles = memory.equipment.weapon_array_character(character)
+#     #logger.debug(len(weapon_handles))
+#     for i in range(len(weapon_handles)):
+#         logger.debug(weapon_handles[i].abilities())
+#     weapon_num = 255
 
-        target_pos = memory.main.get_character_index_in_main_menu(character)
-        while memory.main.get_char_cursor_pos() != target_pos:
-            while memory.main.get_char_cursor_pos() != target_pos:
-                memory.main.menu_direction(
-                    memory.main.get_char_cursor_pos(),
-                    target_pos,
-                    len(memory.main.get_order_seven()),
-                )
-            memory.main.wait_frames(1)
-        while memory.main.menu_number() != 26:
-            xbox.menu_b()
-    while not memory.main.equip_menu_open_from_char():
-        xbox.menu_b()
+#     if ability_list is not None:
+#         abilityarray = ability_list
+#     else:
+#         abilityarray = []
+#         if not ability:
+#             abilityarray = []
+#         elif isinstance(ability, int):
+#             abilityarray = [ability]
+#         elif isinstance(ability, list):
+#             abilityarray = ability
 
-    while memory.main.equip_weap_cursor() != weapon_num:
-        if memory.main.equip_weap_cursor() < weapon_num:
-            xbox.tap_down()
-        else:
-            xbox.tap_up()
-        if memory.main.equip_weap_cursor() == weapon_num:
-            memory.main.wait_frames(2)
-    while memory.main.equip_menu_open_from_char():
-        xbox.menu_b()
+#     for index, current_weapon in enumerate(weapon_handles):
+#         if special == "brotherhood":
+#             if current_weapon.is_brotherhood():
+#                 weapon_num = index
+#                 break
+#         elif special == "celestial":
+#             if current_weapon.is_celestial():
+#                 weapon_num = index
+#                 break
+#         elif special == "brotherhoodearly":
+#             if (
+#                 current_weapon.abilities() == [0x8063, 255, 255, 255]
+#                 and current_weapon.slot_count() == 4
+#             ):
+#                 weapon_num = index
+#                 break
+#         elif not abilityarray and current_weapon.abilities() == [255, 255, 255, 255]:
+#             weapon_num = index
+#             break
+#         elif all(
+#             current_weapon.has_ability(cur_ability) for cur_ability in abilityarray
+#         ):
+#             weapon_num = index
+#             break
+#     logger.debug(f"Equipment is in slot {weapon_num}")
+#     if weapon_num == 255:
+#         if full_menu_close:
+#             memory.main.close_menu()
+#         else:
+#             memory.main.back_to_main_menu()
+#         return False  # Item is no in inventory.
+    
+#     if not memory.main.menu_open():
+#         memory.main.open_menu()
 
-    if full_menu_close:
-        memory.main.close_menu()
-    else:
-        memory.main.back_to_main_menu()
+#     if memory.main.menu_number() != 26:
+#         while memory.main.get_menu_cursor_pos() != 4:
+#             while memory.main.get_menu_cursor_pos() != 4:
+#                 if not memory.main.menu_open():
+#                     memory.main.open_menu()
+#                 memory.main.menu_direction(memory.main.get_menu_cursor_pos(), 4, 11)
+#             memory.main.wait_frames(2)
+#         while memory.main.menu_number() == 5:
+#             if not memory.main.menu_open():
+#                 return equip_weapon(
+#                     character=character,
+#                     ability=ability,
+#                     ability_list=ability_list,
+#                     full_menu_close=full_menu_close,
+#                     special=special
+#                 )
+#             xbox.menu_b()
+#         while not memory.main.menu_number() == 7:
+#             while not memory.main.menu_number() == 7:
+#                 if not memory.main.menu_open():
+#                     return equip_weapon(
+#                         character=character,
+#                         ability=ability,
+#                         ability_list=ability_list,
+#                         full_menu_close=full_menu_close,
+#                         special=special
+#                     )
+#                 xbox.menu_b()
+#             memory.main.wait_frames(2)
 
-    return True
+#         target_pos = memory.main.get_character_index_in_main_menu(character)
+#         while memory.main.get_char_cursor_pos() != target_pos:
+#             while memory.main.get_char_cursor_pos() != target_pos:
+#                 memory.main.menu_direction(
+#                     memory.main.get_char_cursor_pos(),
+#                     target_pos,
+#                     len(memory.main.get_order_seven()),
+#                 )
+#             memory.main.wait_frames(2)
+#         while memory.main.menu_number() != 26:
+#             xbox.menu_b()
+#     while not memory.main.equip_menu_open_from_char():
+#         xbox.menu_b()
+
+#     while memory.main.equip_weap_cursor() != weapon_num:
+#         if memory.main.equip_weap_cursor() < weapon_num:
+#             xbox.tap_down()
+#         else:
+#             xbox.tap_up()
+#         if memory.main.equip_weap_cursor() == weapon_num:
+#             memory.main.wait_frames(2)
+#     while memory.main.equip_menu_open_from_char():
+#         xbox.menu_b()
+
+#     if full_menu_close:
+#         memory.main.close_menu()
+#     else:
+#         memory.main.back_to_main_menu()
+#     memory.equipment.refresh_equipment()
+
+#     return True
 
 
 def equip_sonic_steel(full_menu_close=True):
@@ -1325,132 +1381,429 @@ def equip_sonic_steel(full_menu_close=True):
 def equip_scout(full_menu_close=True):
     return equip_weapon(character=4, ability=0x8022, full_menu_close=full_menu_close)
 
-
-def equip_armor(*, character, ability=255, slot_count=99, full_menu_close=True):
-    logger.debug(f"Equipping Armor with ability {ability}, character {character}")
+def equip_best_armor(character, full_menu_close=True):
+    logger.debug(f"Equipping Best Armor, character {character}")
     if character == 255:
         return
     memory.main.await_control()
 
-    armor_handles = memory.main.armor_array_character(character)
-    logger.debug(len(armor_handles))
-    if ability == 99:
-        armor_num = len(armor_handles)
-    elif len(armor_handles) != 0:
-        armor_num = 255
+    best_armor = memory.equipment.find_best_armor(char_id=character)
+    
+    if best_armor is None:
+        equip_armor(character=character, ability=99)  # Remove equipment
+    elif 0x801D in best_armor.abilities():
+        equip_armor(character=character, ability=99)  # Remove equipment
+    else:
+        equip_armor(character=character, ability_list=best_armor.abilities())
 
-        abilityarray = []
-        if not ability:
+# def equip_armor(*, character, ability=255, slot_count=99, ability_list=[] full_menu_close=True):
+#     memory.equipment.refresh_equipment()
+#     logger.debug(f"Equipping Armor with ability {ability}, character {character}")
+#     if character == 255:
+#         return
+#     memory.main.await_control()
+
+#     armor_handles = memory.equipment.armor_array_character(character)
+#     logger.debug(len(armor_handles))
+#     if ability == 99:
+#         armor_num = len(armor_handles)
+#     elif len(armor_handles) != 0:
+#         armor_num = 255
+
+#         abilityarray = []
+#         if not ability:
+#             abilityarray = []
+#         elif isinstance(ability, int):
+#             abilityarray = [ability]
+#         elif isinstance(ability, list):
+#             abilityarray = ability
+#         for index, current_armor in enumerate(armor_handles):
+#             if not abilityarray and current_armor.abilities() == [255, 255, 255, 255]:
+#                 armor_num = index
+#                 break
+#             elif all(
+#                 current_armor.has_ability(cur_ability) for cur_ability in abilityarray
+#             ):
+#                 if slot_count != 99:
+#                     if slot_count == current_armor.slot_count():
+#                         armor_num = index
+#                         break
+#                 else:
+#                     armor_num = index
+#                     break
+#         if armor_num == 255:
+#             armor_num = len(armor_handles)
+#     else:
+#         armor_num = 0
+
+#     logger.debug(f"Armor is in slot {armor_num}")
+#     if memory.main.menu_number() != 26:
+#         if not memory.main.menu_open():
+#             memory.main.open_menu()
+#         logger.debug("Menu is now open.")
+#         while memory.main.get_menu_cursor_pos() != 4:
+#             memory.main.menu_direction(memory.main.get_menu_cursor_pos(), 4, 11)
+#             if memory.main.battle_active():
+#                 return
+#         logger.debug("Cursor hovering equipment command")
+#         while memory.main.menu_number() == 5:
+#             xbox.tap_b()
+#             if memory.main.battle_active():
+#                 return
+
+#         target_pos = memory.main.get_character_index_in_main_menu(character)
+#         logger.debug(f"Attempting to select character in position {target_pos}")
+#         while memory.main.get_char_cursor_pos() != target_pos:
+#             while memory.main.get_char_cursor_pos() != target_pos:
+#                 memory.main.menu_direction(
+#                     memory.main.get_char_cursor_pos(),
+#                     target_pos,
+#                     len(memory.main.get_order_seven()),
+#                 )
+#                 if memory.main.battle_active():
+#                     return
+#             if memory.main.get_char_cursor_pos() == target_pos:
+#                 memory.main.wait_frames(2)
+#             memory.main.wait_frames(1)
+#         logger.debug("Character is now hovered.")
+#         memory.main.wait_frames(1)
+#         xbox.menu_b()
+#         logger.debug("Character is now selected.")
+#         memory.main.wait_frames(9)
+#         while memory.equipment.weapon_armor_cursor() != 1:
+#             while memory.equipment.weapon_armor_cursor() != 1:
+#                 xbox.tap_down()
+#                 if memory.main.battle_active():
+#                     return
+#             memory.main.wait_frames(2)
+#         while memory.main.menu_number() != 26:
+#             xbox.tap_b()
+#             if memory.main.battle_active():
+#                 return
+#         logger.debug("Armor is now hovered.")
+#     while not memory.main.equip_menu_open_from_char():
+#         xbox.tap_b()
+#     logger.debug("Armor is now selected.")
+
+#     counter = 0
+#     while memory.main.equip_weap_cursor() != armor_num:
+#         while memory.main.equip_weap_cursor() != armor_num:
+#             if counter % 100 == 0:
+#                 logger.debug(f"Attempting to navigate to armor position {armor_num}, current is {memory.main.equip_weap_cursor()}")
+#             if memory.main.equip_weap_cursor() < armor_num:
+#                 xbox.tap_down()
+#             else:
+#                 xbox.tap_up()
+#             counter += 1
+#             if memory.main.battle_active():
+#                 return
+#         memory.main.wait_frames(1)
+#     while memory.main.equip_menu_open_from_char():
+#         while memory.main.equip_menu_open_from_char():
+#             if counter % 100 == 0:
+#                 logger.debug(f"Attempting to select this armor: {armor_num}, current is {memory.main.equip_weap_cursor()}")
+#             if memory.main.assign_ability_to_equip_cursor() == 1:
+#                 xbox.tap_up()
+#             else:
+#                 xbox.tap_b()
+#             if memory.main.battle_active():
+#                 return
+#         memory.main.wait_frames(2)
+
+#     if full_menu_close:
+#         memory.main.close_menu()
+#     else:
+#         memory.main.back_to_main_menu()
+#     memory.equipment.refresh_equipment()
+
+#     return True
+
+def _equip_item(
+    *,
+    equip_type,
+    character,
+    ability=None,
+    ability_list=None,
+    slot_count=99,
+    full_menu_close=True,
+    special="none",
+):
+    is_weapon = equip_type == "weapon"
+    memory.equipment.refresh_equipment()
+    if is_weapon:
+        logger.debug(f"Equipping Weapon with ability {ability}")
+    else:
+        logger.debug(f"Equipping Armor with ability {ability}, character {character}")
+        if character == 255:
+            return
+
+    memory.main.await_control()
+
+    if is_weapon:
+        handles = memory.equipment.weapon_array_character(character)
+        for i in range(len(handles)):
+            logger.debug(handles[i].abilities())
+    else:
+        handles = memory.equipment.armor_array_character(character)
+        logger.debug(len(handles))
+
+    if not is_weapon and ability == 99:
+        equip_num = len(handles)
+    elif not is_weapon and len(handles) == 0:
+        equip_num = 0
+    else:
+        equip_num = 255
+
+        if ability_list is not None:
+            abilityarray = ability_list
+        else:
             abilityarray = []
-        elif isinstance(ability, int):
-            abilityarray = [ability]
-        elif isinstance(ability, list):
-            abilityarray = ability
-        for index, current_armor in enumerate(armor_handles):
-            if not abilityarray and current_armor.abilities() == [255, 255, 255, 255]:
-                armor_num = index
+            if not ability or (not is_weapon and ability == 255):
+                abilityarray = []
+            elif isinstance(ability, int):
+                abilityarray = [ability]
+            elif isinstance(ability, list):
+                abilityarray = ability
+
+        for index, current_item in enumerate(handles):
+            if is_weapon and special == "brotherhood":
+                if current_item.is_brotherhood():
+                    equip_num = index
+                    break
+            elif is_weapon and special == "celestial":
+                if current_item.is_celestial():
+                    equip_num = index
+                    break
+            elif is_weapon and special == "brotherhoodearly":
+                if (
+                    current_item.abilities() == [0x8063, 255, 255, 255]
+                    and current_item.slot_count() == 4
+                ):
+                    equip_num = index
+                    break
+            elif not abilityarray and current_item.abilities() == [255, 255, 255, 255]:
+                equip_num = index
                 break
             elif all(
-                current_armor.has_ability(cur_ability) for cur_ability in abilityarray
+                current_item.has_ability(cur_ability) for cur_ability in abilityarray
             ):
-                if slot_count != 99:
-                    if slot_count == current_armor.slot_count():
-                        armor_num = index
+                if not is_weapon and slot_count != 99:
+                    if slot_count == current_item.slot_count():
+                        equip_num = index
                         break
                 else:
-                    armor_num = index
+                    equip_num = index
                     break
-        if armor_num == 255:
-            armor_num = len(armor_handles)
-    else:
-        armor_num = 0
 
-    logger.debug(f"Armor is in slot {armor_num}")
+        if not is_weapon and equip_num == 255:
+            equip_num = len(handles)
+
+    if is_weapon:
+        logger.debug(f"Equipment is in slot {equip_num}")
+        if equip_num == 255:
+            if full_menu_close:
+                memory.main.close_menu()
+            else:
+                memory.main.back_to_main_menu()
+            return False  # Item is not in inventory.
+    else:
+        logger.debug(f"Armor is in slot {equip_num}")
+
     if memory.main.menu_number() != 26:
         if not memory.main.menu_open():
             memory.main.open_menu()
-        logger.debug("Menu is now open.")
-        while memory.main.get_menu_cursor_pos() != 4:
-            memory.main.menu_direction(memory.main.get_menu_cursor_pos(), 4, 11)
-            if memory.main.battle_active():
-                return
-        logger.debug("Cursor hovering equipment command")
-        while memory.main.menu_number() == 5:
-            xbox.tap_b()
-            if memory.main.battle_active():
-                return
+        if not is_weapon:
+            logger.debug("Menu is now open.")
 
-        target_pos = memory.main.get_character_index_in_main_menu(character)
-        logger.debug(f"Attempting to select character in position {target_pos}")
-        while memory.main.get_char_cursor_pos() != target_pos:
+        if is_weapon:
+            while memory.main.get_menu_cursor_pos() != 4:
+                while memory.main.get_menu_cursor_pos() != 4:
+                    if not memory.main.menu_open():
+                        memory.main.open_menu()
+                    memory.main.menu_direction(memory.main.get_menu_cursor_pos(), 4, 11)
+                memory.main.wait_frames(2)
+            while memory.main.menu_number() == 5:
+                if not memory.main.menu_open():
+                    return _equip_item(
+                        equip_type=equip_type,
+                        character=character,
+                        ability=ability,
+                        ability_list=ability_list,
+                        slot_count=slot_count,
+                        full_menu_close=full_menu_close,
+                        special=special,
+                    )
+                xbox.menu_b()
+            while not memory.main.menu_number() == 7:
+                while not memory.main.menu_number() == 7:
+                    if not memory.main.menu_open():
+                        return _equip_item(
+                            equip_type=equip_type,
+                            character=character,
+                            ability=ability,
+                            ability_list=ability_list,
+                            slot_count=slot_count,
+                            full_menu_close=full_menu_close,
+                            special=special,
+                        )
+                    xbox.menu_b()
+                memory.main.wait_frames(2)
+
+            target_pos = memory.main.get_character_index_in_main_menu(character)
             while memory.main.get_char_cursor_pos() != target_pos:
-                memory.main.menu_direction(
-                    memory.main.get_char_cursor_pos(),
-                    target_pos,
-                    len(memory.main.get_order_seven()),
-                )
+                while memory.main.get_char_cursor_pos() != target_pos:
+                    memory.main.menu_direction(
+                        memory.main.get_char_cursor_pos(),
+                        target_pos,
+                        len(memory.main.get_order_seven()),
+                    )
+                memory.main.wait_frames(2)
+            while memory.main.menu_number() != 26:
+                xbox.menu_b()
+        else:
+            while memory.main.get_menu_cursor_pos() != 4:
+                memory.main.menu_direction(memory.main.get_menu_cursor_pos(), 4, 11)
                 if memory.main.battle_active():
                     return
-            if memory.main.get_char_cursor_pos() == target_pos:
-                memory.main.wait_frames(2)
+            logger.debug("Cursor hovering equipment command")
+            while memory.main.menu_number() == 5:
+                xbox.tap_b()
+                if memory.main.battle_active():
+                    return
+
+            target_pos = memory.main.get_character_index_in_main_menu(character)
+            logger.debug(f"Attempting to select character in position {target_pos}")
+            while memory.main.get_char_cursor_pos() != target_pos:
+                while memory.main.get_char_cursor_pos() != target_pos:
+                    memory.main.menu_direction(
+                        memory.main.get_char_cursor_pos(),
+                        target_pos,
+                        len(memory.main.get_order_seven()),
+                    )
+                    if memory.main.battle_active():
+                        return
+                if memory.main.get_char_cursor_pos() == target_pos:
+                    memory.main.wait_frames(2)
+                memory.main.wait_frames(1)
+            logger.debug("Character is now hovered.")
             memory.main.wait_frames(1)
-        logger.debug("Character is now hovered.")
-        memory.main.wait_frames(1)
-        xbox.menu_b()
-        logger.debug("Character is now selected.")
-        memory.main.wait_frames(9)
-        while memory.main.weapon_armor_cursor() != 1:
-            while memory.main.weapon_armor_cursor() != 1:
+            xbox.menu_b()
+            logger.debug("Character is now selected.")
+            memory.main.wait_frames(9)
+            while memory.equipment.weapon_armor_cursor() != 1:
+                while memory.equipment.weapon_armor_cursor() != 1:
+                    xbox.tap_down()
+                    if memory.main.battle_active():
+                        return
+                memory.main.wait_frames(2)
+            while memory.main.menu_number() != 26:
+                xbox.tap_b()
+                if memory.main.battle_active():
+                    return
+            logger.debug("Armor is now hovered.")
+
+    if is_weapon:
+        while not memory.main.equip_menu_open_from_char():
+            xbox.menu_b()
+    else:
+        while not memory.main.equip_menu_open_from_char():
+            xbox.tap_b()
+        logger.debug("Armor is now selected.")
+
+    if is_weapon:
+        while memory.main.equip_weap_cursor() != equip_num:
+            if memory.main.equip_weap_cursor() < equip_num:
                 xbox.tap_down()
+            else:
+                xbox.tap_up()
+            if memory.main.equip_weap_cursor() == equip_num:
+                memory.main.wait_frames(2)
+        while memory.main.equip_menu_open_from_char():
+            xbox.menu_b()
+    else:
+        counter = 0
+        while memory.main.equip_weap_cursor() != equip_num:
+            while memory.main.equip_weap_cursor() != equip_num:
+                if counter % 100 == 0:
+                    logger.debug(
+                        f"Attempting to navigate to armor position {equip_num}, current is {memory.main.equip_weap_cursor()}"
+                    )
+                if memory.main.equip_weap_cursor() < equip_num:
+                    xbox.tap_down()
+                else:
+                    xbox.tap_up()
+                counter += 1
+                if memory.main.battle_active():
+                    return
+            memory.main.wait_frames(1)
+        while memory.main.equip_menu_open_from_char():
+            while memory.main.equip_menu_open_from_char():
+                if counter % 100 == 0:
+                    logger.debug(
+                        f"Attempting to select this armor: {equip_num}, current is {memory.main.equip_weap_cursor()}"
+                    )
+                if memory.main.assign_ability_to_equip_cursor() == 1:
+                    xbox.tap_up()
+                else:
+                    xbox.tap_b()
                 if memory.main.battle_active():
                     return
             memory.main.wait_frames(2)
-        while memory.main.menu_number() != 26:
-            xbox.tap_b()
-            if memory.main.battle_active():
-                return
-        logger.debug("Armor is now hovered.")
-    while not memory.main.equip_menu_open_from_char():
-        xbox.tap_b()
-    logger.debug("Armor is now selected.")
-
-    counter = 0
-    while memory.main.equip_weap_cursor() != armor_num:
-        while memory.main.equip_weap_cursor() != armor_num:
-            if counter % 100 == 0:
-                logger.debug(f"Attempting to navigate to armor position {armor_num}, current is {memory.main.equip_weap_cursor()}")
-            if memory.main.equip_weap_cursor() < armor_num:
-                xbox.tap_down()
-            else:
-                xbox.tap_up()
-            counter += 1
-            if memory.main.battle_active():
-                return
-        memory.main.wait_frames(1)
-    while memory.main.equip_menu_open_from_char():
-        while memory.main.equip_menu_open_from_char():
-            if counter % 100 == 0:
-                logger.debug(f"Attempting to select this armor: {armor_num}, current is {memory.main.equip_weap_cursor()}")
-            if memory.main.assign_ability_to_equip_cursor() == 1:
-                xbox.tap_up()
-            else:
-                xbox.tap_b()
-            if memory.main.battle_active():
-                return
-        memory.main.wait_frames(2)
 
     if full_menu_close:
         memory.main.close_menu()
     else:
         memory.main.back_to_main_menu()
+    memory.equipment.refresh_equipment()
 
     return True
 
+
+def equip_weapon(
+    *,
+    character,
+    ability=None,
+    ability_list=None,
+    slot_count=99,
+    full_menu_close=True,
+    special="none",
+):
+    return _equip_item(
+        equip_type="weapon",
+        character=character,
+        ability=ability,
+        ability_list=ability_list,
+        slot_count=slot_count,
+        full_menu_close=full_menu_close,
+        special=special,
+    )
+
+
+def equip_armor(
+    *,
+    character,
+    ability=255,
+    ability_list=None,
+    slot_count=99,
+    full_menu_close=True,
+    special="none",
+):
+    return _equip_item(
+        equip_type="armor",
+        character=character,
+        ability=ability,
+        ability_list=ability_list,
+        slot_count=slot_count,
+        full_menu_close=full_menu_close,
+        special=special,
+    )
 
 def via_from_battle_site():
     # This assumes pass from parent function via_purifico()
     # It should only be called after Yuna is active on the grid.
     # It assumes we performed gridding before fighting Gui.
+
+    # Update 7/15/26 - removed most of these because of lightning dodging.
     grid_up()
     grid_up()
     grid_up()
@@ -1659,6 +2012,11 @@ def via_purifico_noTerra_recovery():
 
 def seymour_natus_blitz_win():
     open_grid(character=1)
+    ret_val = 0
+    extra_str = bool(
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    )
     yuna_levels = memory.main.get_yuna_slvl()
     logger.warning(f"Sphere levels: {yuna_levels}")
     if yuna_levels <= 9:
@@ -1674,20 +2032,30 @@ def seymour_natus_blitz_win():
     menu_grid.use_and_use_again()
     menu_grid.sel_sphere("power", "none")  # Def +3
 
+    yuna_levels = memory.main.get_yuna_slvl()
+    if extra_str:
+        if yuna_levels >= 3:
+            menu_grid.use_and_move()
+            menu_grid.coords_movement([390,-1156])
+            menu_grid.move_and_use()
+            menu_grid.sel_sphere("power", "none")
+
+            yuna_levels = memory.main.get_yuna_slvl()
+            if yuna_levels < 2:
+                menu_grid.use_and_quit()
+                memory.main.close_menu()
+                return 7
+        else:
+            menu_grid.use_and_quit()
+            memory.main.close_menu()
+            return 10
+    elif yuna_levels < 5:
+        menu_grid.use_and_quit()
+        memory.main.close_menu()
+        return 10
+    
     menu_grid.use_and_move()
-    if game_vars.nemesis() or game_vars.platinum():
-        grid_up()
-        grid_up()
-        grid_left()
-        menu_grid.move_and_use()
-        menu_grid.sel_sphere("power", "none")
-        menu_grid.use_and_move()
-        grid_up()
-        grid_down()
-        grid_down()
-    else:
-        grid_left()
-        grid_left()
+    menu_grid.coords_movement([506,-1040])
     menu_grid.move_and_use()
     menu_grid.sel_sphere("speed", "none")
     menu_grid.use_and_use_again()
@@ -1695,28 +2063,40 @@ def seymour_natus_blitz_win():
     menu_grid.use_and_use_again()
     menu_grid.sel_sphere("power", "none")
 
-    menu_grid.use_and_move()
-    grid_right()
-    menu_grid.move_and_use()
-    menu_grid.sel_sphere("power", "none")
-    
-    if game_vars.nemesis() or game_vars.platinum():
-        menu_grid.use_and_use_again()
-        menu_grid.sel_sphere("power", "none")
-    
     yuna_levels = memory.main.get_yuna_slvl()
-    if yuna_levels >= 2:
+    if yuna_levels >= 3:
         menu_grid.use_and_move()
-        grid_left()
-        grid_left()
+        grid_right()
         menu_grid.move_and_use()
         menu_grid.sel_sphere("power", "none")
         
+        if extra_str:
+            menu_grid.use_and_use_again()
+            menu_grid.sel_sphere("power", "none")
+    
+        yuna_levels = memory.main.get_yuna_slvl()
+        if yuna_levels >= 3:
+            menu_grid.use_and_move()
+            grid_left()
+            grid_left()
+            menu_grid.move_and_use()
+            menu_grid.sel_sphere("power", "none")
+        else:
+            ret_val = 3
+    else:
+        ret_val = 5
+        
     menu_grid.use_and_quit()
     memory.main.close_menu()
+    return ret_val
 
 def seymour_natus_blitz_loss():
     open_grid(character=1)
+    ret_val = 0
+    extra_str = bool(
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    )
     yuna_levels = memory.main.get_yuna_slvl()
     logger.warning(f"Sphere levels: {yuna_levels}")
     game_vars.update_calm_levels_needed(5)  # Always need 5 for Blitz loss logic.
@@ -1733,7 +2113,7 @@ def seymour_natus_blitz_loss():
     menu_grid.sel_sphere("speed", "none")
     
     menu_grid.use_and_move()
-    if game_vars.nemesis() or game_vars.platinum():
+    if extra_str:
         grid_up()
         grid_up()
         menu_grid.move_and_use()
@@ -1748,47 +2128,130 @@ def seymour_natus_blitz_loss():
         menu_grid.sel_sphere("power", "none")
         menu_grid.use_and_move()
 
+    yuna_levels = memory.main.get_yuna_slvl()
+    if yuna_levels < 4:
+        menu_grid.use_and_quit()
+        memory.main.close_menu()
+        return 7
     while memory.main.s_grid_cursor_coords() != [446,-1040]:
         grid_right()
     menu_grid.move_and_use()
     menu_grid.sel_sphere("power", "none")
-    if game_vars.nemesis() or game_vars.platinum():
+    if extra_str:
         menu_grid.use_and_use_again()
         menu_grid.sel_sphere("power", "none")
     
-    menu_grid.use_and_move()
-    if yuna_levels >= 10:
+    yuna_levels = memory.main.get_yuna_slvl()
+    if yuna_levels >= 3:
         menu_grid.use_and_move()
         grid_right()
         grid_right()
         menu_grid.move_and_use()
         menu_grid.sel_sphere("power", "none")
-        if game_vars.nemesis() or game_vars.platinum():
+        if extra_str:
             menu_grid.use_and_use_again()
             menu_grid.sel_sphere("power", "none")
+    else:
+        ret_val = 3
 
     menu_grid.use_and_quit()
     memory.main.close_menu()
+    return ret_val
 
 def seymour_natus_recovery():
+    if not game_vars.get_blitz_win():
+        #Loss goes the other direction.
+        return seymour_natus_recovery_loss()
+    extra_str = bool(
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    )
     open_grid(character=1)
     menu_grid.move_first()
-    if game_vars.get_blitz_win():
-        grid_left()
-        grid_left()
+
+    coords = memory.main.s_grid_cursor_coords()
+    if coords == [390,-1156]:
+        logger.debug("Three sections to go.")
+        menu_grid.coords_movement([506,-1040])
+        menu_grid.move_and_use()
+        menu_grid.sel_sphere("speed", "none")
+        menu_grid.use_and_use_again()
+        menu_grid.sel_sphere("power", "none")
+        menu_grid.use_and_use_again()
+        menu_grid.sel_sphere("power", "none")
+        coords = memory.main.s_grid_cursor_coords()
+
+    
+    if coords == [506,-1040]:
+        logger.debug("Two sections to go.")
+        grid_right()
+        menu_grid.coords_movement([566,-1040])
+        menu_grid.move_and_use()
+        menu_grid.sel_sphere("power", "none")
+        if extra_str:
+            menu_grid.use_and_use_again()
+            menu_grid.sel_sphere("power", "none")
+        menu_grid.use_and_move()
+        coords = memory.main.s_grid_cursor_coords()
+
+    yuna_levels = memory.main.get_yuna_slvl()
+    if coords == [566,-1040]:
+        logger.debug("One section to go.")
+        if yuna_levels >= 3:
+            menu_grid.coords_movement([446,-1040])
+        else:
+            menu_grid.coords_movement([462,-996])
         menu_grid.move_and_use()
         menu_grid.sel_sphere("power", "none")
     else:
-        grid_right()
-        grid_right()
-        menu_grid.move_and_use()
-        menu_grid.sel_sphere("power", "none")
-        if game_vars.nemesis() or game_vars.platinum():
-            menu_grid.use_and_use_again()
-            menu_grid.sel_sphere("power", "none")
+        logger.debug("BACKUP - CAUGHT EXCEPTIONAL STATE!!!")
+        xbox.menu_a()
+        xbox.menu_a()
+        xbox.menu_a()
 
     menu_grid.use_and_quit()
     memory.main.close_menu()
+    return 0
+
+
+def seymour_natus_recovery_loss():
+    extra_str = bool(
+        game_vars.nemesis() or 
+        game_vars.platinum()
+    )
+    open_grid(character=1)
+    menu_grid.move_first()
+
+    coords = memory.main.s_grid_cursor_coords()
+    if coords == [134,-1040]:
+        logger.debug("Section (A)")
+        menu_grid.coords_movement([446,-1040])
+        menu_grid.move_and_use()
+        menu_grid.sel_sphere("power", "none")
+        if extra_str:
+            menu_grid.use_and_use_again()
+            menu_grid.sel_sphere("power", "none")
+        menu_grid.use_and_move()
+        coords = memory.main.s_grid_cursor_coords()
+
+    if coords == [446,-1040]:
+        menu_grid.use_and_move()
+        menu_grid.coords_movement([566,-1040])
+        menu_grid.move_and_use()
+        menu_grid.sel_sphere("power", "none")
+        if extra_str:
+            menu_grid.use_and_use_again()
+            menu_grid.sel_sphere("power", "none")
+
+    else:
+        logger.debug("BACKUP - CAUGHT EXCEPTIONAL STATE!!!")
+        xbox.menu_a()
+        xbox.menu_a()
+        xbox.menu_a()
+
+    menu_grid.use_and_quit()
+    memory.main.close_menu()
+    return 0
 
 
 def prep_calm_lands():
@@ -1837,15 +2300,18 @@ def prep_calm_lands():
 
 def after_ronso():
     memory.main.open_menu()
+    memory.equipment.refresh_equipment()
     if game_vars.end_game_version() != 3:
         yuna_first_strike()
         if game_vars.end_game_version() == 4:
             auron_first_strike()
-        if not memory.main.equipped_weapon_has_ability(char_num=1, ability_num=0x8001):
+        memory.equipment.refresh_equipment()
+        if not memory.equipment.equipped_weapon_has_ability(char_num=1, ability_num=0x8001):
             equip_weapon(character=1, ability=0x8001, full_menu_close=False)
         if game_vars.end_game_version() == 4:
-            if not memory.main.equipped_weapon_has_ability(char_num=2, ability_num=0x8001):
+            if not memory.equipment.equipped_weapon_has_ability(char_num=2, ability_num=0x8001):
                 equip_weapon(character=2, ability=0x8001, full_menu_close=False)
+            memory.equipment.refresh_equipment()
         if game_vars.use_pause():
             memory.main.wait_frames(5)
 
@@ -2070,7 +2536,8 @@ def after_ronso_blitz_loss():
 
 
 def find_equipment_index(*, owner, equipment_type, ability_array=[], slot_count):
-    equip_array = memory.main.all_equipment()
+    memory.equipment.refresh_equipment()
+    equip_array = memory.equipment.all_equipment()
     if not ability_array:
         ability_array = [255, 255, 255, 255]
     for current_index, current_handle in enumerate(equip_array):
@@ -2086,7 +2553,7 @@ def find_equipment_index(*, owner, equipment_type, ability_array=[], slot_count)
 def ability_to_customize_ref(ability_index):
     try:
         if (
-            memory.main.customize_menu_array()[memory.main.assign_ability_to_equip_cursor()]
+            memory.equipment.customize_menu_array()[memory.main.assign_ability_to_equip_cursor()]
             == ability_index
         ):
             return True
@@ -2107,7 +2574,11 @@ def add_ability(
     close_menu=True,
     full_menu_close=True,
 ):
+    if not exit_out_of_current_weapon:
+        close_menu = False
+        full_menu_close = False
     FFXC.set_neutral()
+    memory.equipment.refresh_equipment()
     if navigate_to_equip_menu:
         if not memory.main.menu_open():
             memory.main.open_menu()
@@ -2152,7 +2623,7 @@ def add_ability(
                 xbox.tap_down()
                 if slow_mode:
                     memory.main.wait_frames(2)
-                    test_value = memory.main.customize_menu_array()[memory.main.assign_ability_to_equip_cursor()]
+                    test_value = memory.equipment.customize_menu_array()[memory.main.assign_ability_to_equip_cursor()]
                     logger.debug(test_value)
                     memory.main.wait_frames(60)
                 loop_counter -= 1
@@ -2182,6 +2653,7 @@ def add_ability(
             memory.main.close_menu()
         else:
             memory.main.back_to_main_menu()
+    memory.equipment.refresh_equipment()
 
 
 def add_first_strike(
@@ -2290,6 +2762,7 @@ def tidus_slayer(od_pos: int = 2):
         xbox.menu_up()
     xbox.menu_b()
     memory.main.close_menu()
+    remove_all_nea()
     # memory.main.wait_frames(90)  # Testing
 
 def print_equip_array(full_array):
@@ -2301,9 +2774,102 @@ def print_equip_array(full_array):
     except Exception as e:
         logger.warning(e)
 
-
-
 def sell_all(
+    refresh_list: bool = True,
+    protect_tstrike: bool = False,
+    protect_fresh_equipment:bool=False,
+    gil_need: int = None,
+    release_blocks:bool=False,
+):
+    if refresh_list:
+        memory.equipment.refresh_equipment()
+    if release_blocks:
+        # This clears previous decisions so we don't get "stuck" equipment.
+        memory.equipment.release_blocks()
+
+    # Special block cases
+    if protect_tstrike:
+        memory.equipment.protect_special(special_type="tstrike")
+    if protect_fresh_equipment:
+        memory.equipment.protect_special(special_type="fresh")
+    
+    # Now we just sell anything that isn't blocked.
+    equip_handles = memory.equipment.all_equipment()
+    logger.warning(equip_handles)
+    logger.warning(f"len: {len(equip_handles)}")
+
+    # Make sure we start from the first item
+    if memory.main.equip_sell_row() != 0:
+        while memory.main.equip_sell_row() != 0:
+            xbox.tap_up()
+
+    with logging_redirect_tqdm():
+        with tqdm(total=len(equip_handles)) as pbar:
+            try:
+                while len(equip_handles) > 0:
+                    current_handle = equip_handles.pop(0)
+                    eType = "Weapon"
+                    if current_handle.equipment_type() == 1:
+                        eType = "Armor"
+                    response = f"{memory.main.name_from_number(current_handle.owner())} {eType}"
+                    response += f" | Slots: {current_handle.slot_count()}"
+                    response += f" | Abilities: {current_handle.abilities()}"
+                    if eType == "Weapon":
+                        response += f" | Best ODAP: {current_handle.is_best_odap()}"
+                        response += f" | Best Cap: {current_handle.is_best_capture()}"
+                    else:
+                        response += f" | Best Cap: {current_handle.is_best_armor()}"
+                    if current_handle.is_sell_blocked():
+                        response += f" | Do not sell"
+                        logger.manip(response)
+                        # memory.main.wait_frames(90)
+                    else:
+                        response += f" | Sell"
+                        logger.manip(response)
+                        # memory.main.wait_frames(90)
+                        xbox.menu_b()
+                        memory.main.wait_frames(4)
+                        xbox.tap_up()
+                        xbox.menu_b()
+                        memory.main.wait_frames(4)
+                        if memory.main.equipment_sell_prompt_open():
+                            xbox.menu_a()
+                            memory.main.wait_frames(6)
+                        if game_vars.use_pause():
+                            memory.main.wait_frames(2)
+                    
+                    if gil_need is not None and memory.main.get_gil_value() > gil_need:
+                        logger.debug("End sell_all function - gil threshold achieved.")
+                        # memory.main.wait_frames(9000)
+                        return
+                    
+                    # Exit scenarios
+                    if gil_need is not None and memory.main.get_gil_value() > gil_need:
+                        return
+                    next_row = memory.main.equip_sell_row() + 1
+                        
+                    if len(equip_handles) != 0:
+                        while next_row != memory.main.equip_sell_row():
+                            if next_row < memory.main.equip_sell_row():
+                                xbox.tap_up()
+                            else:
+                                xbox.tap_down()
+                            memory.main.wait_frames(1)
+                            
+                        if memory.main.equip_sell_row() > 8:
+                            memory.main.wait_frames(11)
+                    
+                    pbar.update(1)
+            except Exception as e:
+                logger.warning(f"Error: {e}")
+                memory.main.wait_frames(30)
+                return
+            
+    logger.debug("End sell_all function - end of list.")
+    # memory.main.wait_frames(9000)
+
+
+def sell_all_old(
     nea: bool = False,
     tstrike: bool = True,
     capture:bool = False,
@@ -2312,7 +2878,7 @@ def sell_all(
 ):
     odap = False  # Don't want to mess with this for now.
     # Assume already on the sell items screen, index zero
-    full_array = memory.main.all_equipment()
+    full_array = memory.equipment.all_equipment()
     print_equip_array(full_array)
     sell_item = True
     sell_row = memory.main.equip_sell_row()  # Starts with first non-equipped equipment.
@@ -2329,9 +2895,6 @@ def sell_all(
                         else:
                             xbox.tap_down()
                         memory.main.wait_frames(1)
-                    # logger.info("Now attempting to sell:")
-                    # memory.main.get_equip_legit(memory.main.equip_sell_row(), report=True)
-                    # memory.main.wait_frames(30)
                     if memory.main.equip_sell_row() > 8:
                         memory.main.wait_frames(11)
                     if full_array[memory.main.equip_sell_row()].is_equipped():
@@ -2346,6 +2909,9 @@ def sell_all(
                     if full_array[memory.main.equip_sell_row()].has_ability(0x800A):
                         # Auto-Phoenix
                         sell_item = False
+                    if (not capture) and full_array[memory.main.equip_sell_row()].has_ability(0x807A):
+                        # Capture, only sell if 'capture' is true.
+                        sell_item = False
                     if full_array[memory.main.equip_sell_row()].abilities() == [
                         0x8072,
                         255,
@@ -2356,11 +2922,11 @@ def sell_all(
                         # Prevents selling Rikku/Wakka armors if they have them.
                         if full_array[memory.main.equip_sell_row()].owner() in [1, 2, 4, 6]:
                             sell_item = False
-                    if not nea and full_array[memory.main.equip_sell_row()].has_ability(
-                        0x801D
-                    ):
-                        # No-Encounters
-                        sell_item = False
+                    # if not nea and full_array[memory.main.equip_sell_row()].has_ability(
+                    #     0x801D
+                    # ):
+                    #     # No-Encounters
+                    #     sell_item = False
                     if (
                         not tstrike
                         and full_array[memory.main.equip_sell_row()].has_ability(0x801D)
@@ -2368,15 +2934,15 @@ def sell_all(
                         in [0, 4]
                     ):
                         sell_item = False  # Don't sell thunder strikes for Tidus/Wakka
-                    if capture and full_array[memory.main.equip_sell_row()].has_ability(0x801D):
-                        sell_item = False  # Don't sell capture weapons until explicitly passed in.
-                    if not odap:
-                        if full_array[memory.main.equip_sell_row()].has_ability(0x8011):
-                            sell_item = False
-                        if full_array[memory.main.equip_sell_row()].has_ability(0x800F):
-                            sell_item = False
-                        if full_array[memory.main.equip_sell_row()].has_ability(0x8013):
-                            sell_item = False
+                    # if (not nea) and full_array[memory.main.equip_sell_row()].has_ability(0x801D):
+                    #     sell_item = False  # Don't sell NEA weapons until explicitly passed in.
+                    if full_array[memory.main.equip_sell_row()].has_ability(0x800F):
+                        sell_item = False  # Triple OD
+                    if full_array[memory.main.equip_sell_row()].has_ability(0x8013):
+                        sell_item = False  # NEA
+                    # if (not capture) and (not odap):
+                    if full_array[memory.main.equip_sell_row()].has_ability(0x8011):
+                        sell_item = False  # OD>AP
                     if full_array[memory.main.equip_sell_row()].is_brotherhood():
                         sell_item = False
                     if full_array[memory.main.equip_sell_row()].is_celestial():
@@ -2660,7 +3226,7 @@ def sk_return():
 def sk_mixed():
     memory.main.open_menu()
     auron_first_strike()
-    if not memory.main.equipped_weapon_has_ability(char_num=2, ability_num=0x8001):
+    if not memory.equipment.equipped_weapon_has_ability(char_num=2, ability_num=0x8001):
         equip_weapon(character=2, ability=0x8001, full_menu_close=False)
     if game_vars.use_pause():
         memory.main.wait_frames(5)
@@ -2704,9 +3270,9 @@ def sk_friend():
     memory.main.open_menu()
     yuna_first_strike()
     auron_first_strike()
-    if not memory.main.equipped_weapon_has_ability(char_num=1, ability_num=0x8001):
+    if not memory.equipment.equipped_weapon_has_ability(char_num=1, ability_num=0x8001):
         equip_weapon(character=1, ability=0x8001, full_menu_close=False)
-    if not memory.main.equipped_weapon_has_ability(char_num=2, ability_num=0x8001):
+    if not memory.equipment.equipped_weapon_has_ability(char_num=2, ability_num=0x8001):
         equip_weapon(character=2, ability=0x8001, full_menu_close=False)
     if game_vars.use_pause():
         memory.main.wait_frames(5)
@@ -2748,14 +3314,30 @@ def sk_return_2():
     menu_grid.coords_movement([-290,538])
     menu_grid.move_and_use()
     menu_grid.sel_sphere("speed", "none")
-    menu_grid.use_and_move()
+    under_levelled = bool(memory.main.get_yuna_slvl() < 3)
+    if not under_levelled:
+        menu_grid.use_and_move()
+        menu_grid.coords_movement([-467,612])
+        menu_grid.move_and_use()
+        menu_grid.sel_sphere("power", "none")
+        if memory.main.get_mana() != 0:
+            menu_grid.use_and_use_again()
+            menu_grid.sel_sphere("mana", "none")
+    
+    menu_grid.use_and_quit()
+    return under_levelled
+
+
+def sk_under_recover():
+    open_grid(character=1)
+
+    menu_grid.move_first()
     menu_grid.coords_movement([-467,612])
     menu_grid.move_and_use()
     menu_grid.sel_sphere("power", "none")
     if memory.main.get_mana() != 0:
         menu_grid.use_and_use_again()
         menu_grid.sel_sphere("mana", "none")
-    
     menu_grid.use_and_quit()
 
 
@@ -2797,7 +3379,15 @@ def open_grid(character):
     if character != memory.main.s_grid_char():
         while character != memory.main.s_grid_char():
             # Recovers if we opened the grid on the wrong character.
-            xbox.shoulder_left()
+            if menu_grid.move_use_menu():
+                xbox.menu_a()
+            elif menu_grid.quit_grid_ready():
+                xbox.menu_a()
+                xbox.menu_b()
+            elif menu_grid.ready_select_sphere():
+                xbox.menu_a()
+            else:
+                xbox.shoulder_left()
 
 
 # ------------------------------
@@ -2836,21 +3426,18 @@ def arena_purchase_1():
 
 
 def remove_all_nea():
+    memory.equipment.all_equipment()
     for i in range(7):
-        if memory.main.equipped_armor_has_ability(char_num=i):  # Defaults to NEA
-            if i == 0:
-                if memory.main.check_ability_armor(ability=0x8056)[i]:
-                    equip_armor(character=i, ability=0x8056)  # Auto-Haste
-                else:
-                    equip_armor(character=i, ability=99)  # Remove equipment
-            elif i == 4:
-                if memory.main.check_ability_armor(ability=0x800A)[i]:
-                    equip_armor(character=i, ability=0x800A)  # Auto-Phoenix
-                elif memory.main.check_ability_armor(ability=0x8072, slot_count=4)[i]:
-                    equip_armor(character=i, ability=0x8072, slot_count=4) # HP +5% (purchased)
-                else:
-                    equip_armor(character=i, ability=99)  # Remove equipment
-            elif i == 1 and memory.main.check_ability_armor(ability=0x800A)[i]:
-                equip_armor(character=i, ability=0x800A)  # Auto-Phoenix
+        if memory.equipment.equipped_armor_has_ability(char_num=i):  # Defaults to NEA
+            # if i == 4:
+            #     best_armor = memory.equipment.find_best_armor(char_id=4, best_conditions=[0x800A,0x8072])
+            # else:
+            best_armor = memory.equipment.find_best_armor(char_id=i)
+            
+            if best_armor is None:
+                equip_armor(character=i, ability=99)  # Remove equipment
+            elif 0x801D in best_armor.abilities():
+                equip_armor(character=i, ability=99)  # Remove equipment
             else:
-                equip_armor(character=i, ability=99)  # Unequip
+                equip_best_armor(character=i)
+    memory.equipment.refresh_equipment()

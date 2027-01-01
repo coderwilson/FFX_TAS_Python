@@ -20,6 +20,7 @@ from paths import (
     BikanelDesert,
 )
 from players import Auron, Rikku, Tidus, Yuna, CurrentPlayer
+import reset
 
 logger = logging.getLogger(__name__)
 game_vars = vars.vars_handle()
@@ -225,6 +226,11 @@ def trials(destro=False):
         checkpoint = 3
     if game_vars.story_mode() or game_vars.platinum():
         destro = True
+        
+    game_speed = memory.main.get_game_speed()
+    game_vars.set_booster_speed(0)
+    memory.main.preferred_game_speed()
+    logger.warning(f"Game speed check: {game_speed}")
 
     last_checkpoint = checkpoint
     while memory.main.get_map() != 153:
@@ -363,6 +369,10 @@ def trials(destro=False):
                     else:
                         FFXC.set_movement(0,1)
                 memory.main.await_control()
+                game_vars.set_booster_speed(game_speed)
+                memory.main.preferred_game_speed()
+                logger.warning(f"Game speed check: {game_speed}")
+                logger.warning(f"Game speed check: {memory.main.get_game_speed()}")
                 return
 
             # General pathing
@@ -374,6 +384,12 @@ def trials(destro=False):
                 last_checkpoint = checkpoint
         else:
             FFXC.set_neutral()
+            
+    
+    game_vars.set_booster_speed(game_speed)
+    memory.main.preferred_game_speed()
+    logger.warning(f"Game speed check: {game_speed}")
+    logger.warning(f"Game speed check: {memory.main.get_game_speed()}")
 
 
 def escape(dark_aeon:bool = False) -> bool:
@@ -481,7 +497,8 @@ def attempt_wendigo():
         return True
     else:
         logger.warning("Wendigo fight fail! Reset!")
-        return False
+        reset.game_over_recover()
+        return attempt_wendigo()
 
 
 def under_lake():
@@ -501,7 +518,9 @@ def under_lake():
                 memory.main.click_to_control()
                 checkpoint += 1
             elif checkpoint == 11:
-                memory.main.click_to_event_temple(2)
+                pathing.approach_actor_by_id(20482)
+                memory.main.click_to_control_3()
+                # memory.main.click_to_event_temple(2)
                 checkpoint += 1
             elif checkpoint == 15:
                 while memory.main.user_control():
